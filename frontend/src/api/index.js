@@ -211,3 +211,7 @@ export async function downloadPdf(improvementId, fallbackName) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+
+export async function listResumes() {
+  return request('/api/resumes')
+}

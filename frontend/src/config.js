@@ -1,5 +1,5 @@
 export const BRAND = 'AIRES'
-export const INTERVIEW_PRICE = '[YOUR PRICE]'
+export const INTERVIEW_PRICE = '$$$$'
 
 export const MAX_FILE_BYTES = 5 * 1024 * 1024
 export const ACCEPTED_EXT = ['pdf', 'doc', 'docx']

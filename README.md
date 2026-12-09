@@ -58,6 +58,35 @@ Check what's switched on: http://localhost:8000/api/health
    - Storage > New bucket `resumes` (private). Project Settings > API > `service_role` key into `SUPABASE_SERVICE_KEY`, project URL into `SUPABASE_URL`, and set `STORAGE_BACKEND=supabase`.
 3. **LiveKit Cloud** (live interview, free plan): cloud.livekit.io > new project > Settings > API keys. Fill `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`. Speech-to-text and text-to-speech run through LiveKit Inference on the same account, so there are no extra speech keys.
 
+## Authentication
+
+Built from scratch in FastAPI (`backend/app/routers/auth.py`, `security.py`, `auth.py`):
+
+- **Email + password**: Argon2id hashes, constant-time checks against a dummy hash for unknown emails, and
+  rate limiting (5 failed logins per email and per IP per 15 minutes).
+- **Sessions**: a 15-minute access JWT kept in browser memory, plus a 30-day refresh token in an httpOnly
+  cookie scoped to `/api/auth`, stored only as a SHA-256 hash. Refresh tokens rotate on every use; replaying an
+  already-rotated token revokes that whole login (theft detection), with a 30-second grace for parallel tabs.
+- **Email verification and password reset**: single-use, expiring tokens (24 hours and 1 hour). A reset signs out
+  every device. Forgot-password answers the same whether or not the email exists.
+- **Google**: server-side authorization code flow with PKCE and a signed state cookie; the ID token is verified
+  against Google's keys. A verified Google email links to an existing account with that email.
+- **Access rules**: visitors can upload and roast. Improve, PDF export and history need an account; interviews
+  also need a verified email. Uploads made before signing in move to the account on first sign-in.
+
+Setup (all in `backend/.env`, see `.env.example`):
+
+1. `JWT_SECRET`: a long random string (required with Postgres).
+2. Email: without `SMTP_*` the verification and reset links are printed in the backend console. For Gmail, create
+   an app password (Google Account > Security > App passwords) and set `SMTP_HOST=smtp.gmail.com`,
+   `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`.
+3. Google: in Google Cloud Console create an OAuth client ID (Web application) with the authorized redirect URI
+   `http://localhost:8000/api/auth/google/callback` (plus your production API URL later), then set
+   `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. The Google button appears once both are set.
+
+Tests: `cd backend && .venv/Scripts/python -m pytest tests` (18 tests covering sign-up, login, rate limits, token
+rotation and reuse, verification, reset and access rules).
+
 ## How the live interview works
 
 1. The browser asks the API to create an interview. The LLM writes questions from the resume, and they're saved to the database.

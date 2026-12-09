@@ -121,7 +121,6 @@ def send_email(to: str, subject: str, text: str) -> None:
     s = get_settings()
     if not s.smtp_host:
         # Development: no mail server, so print the message (it holds the link to click)
-        log.warning("Email to %s (SMTP not configured)\nSubject: %s\n%s", to, subject, text)
         print(f"\n=== EMAIL to {to} ===\n{subject}\n\n{text}\n=====================\n", flush=True)
         return
     msg = EmailMessage()

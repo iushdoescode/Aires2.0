@@ -56,6 +56,13 @@ async def upload_resume(file: UploadFile = File(...), db: Session = Depends(get_
     return {"id": resume.id, "name": resume.filename, "size": resume.size}
 
 
+@router.get("/resumes")
+def list_resumes(db: Session = Depends(get_db), viewer: Viewer = Depends(require_user)):
+    """The signed-in user's recent uploads, newest first."""
+    rows = db.scalars(select(Resume).where(Resume.user_id == viewer.user_id).order_by(Resume.created_at.desc()).limit(10))
+    return [{"id": r.id, "name": r.filename, "size": r.size, "createdAt": r.created_at} for r in rows]
+
+
 @router.get("/resume/{resume_id}/roast")
 def roast_resume(
     resume_id: str,
