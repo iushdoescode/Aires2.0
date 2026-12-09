@@ -12,7 +12,7 @@ backend/   FastAPI (app/)          -> resumes, roasts, rewrites, interviews, his
 | --- | --- | --- |
 | Database | SQLite file `backend/aires.db` | Supabase Postgres |
 | Object store (original files) | `backend/uploads/` | Supabase Storage bucket |
-| LLM | mock responses | Groq (free) or Claude API |
+| LLM | mock responses | Groq  |
 | Live interview | browser speech APIs | LiveKit Cloud + `agent.py` |
 
 The app runs end to end with no keys at all. Each key you add switches one piece to the real service.
@@ -47,16 +47,7 @@ cd backend
 .venv/Scripts/python.exe agent.py dev
 ```
 
-Check what's switched on: http://localhost:8000/api/health
 
-## Accounts to create
-
-1. **Groq** (LLM, free): console.groq.com > API Keys. Put it in `GROQ_API_KEY`.
-   A Claude Pro subscription does not include API access; the Claude API is billed separately at console.anthropic.com. To use it, set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`.
-2. **Supabase** (database + object store, free tier): new project, then
-   - Connect > Session pooler connection string, put it in `DATABASE_URL` with `postgresql+psycopg://` at the front. Tables are created on first start.
-   - Storage > New bucket `resumes` (private). Project Settings > API > `service_role` key into `SUPABASE_SERVICE_KEY`, project URL into `SUPABASE_URL`, and set `STORAGE_BACKEND=supabase`.
-3. **LiveKit Cloud** (live interview, free plan): cloud.livekit.io > new project > Settings > API keys. Fill `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`. Speech-to-text and text-to-speech run through LiveKit Inference on the same account, so there are no extra speech keys.
 
 ## How the live interview works
 
