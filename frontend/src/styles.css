@@ -410,3 +410,6 @@ button, input, textarea { font: inherit; color: inherit; }
 .account-email { font-size: 13px; color: var(--muted); margin: 2px 0 12px; overflow: hidden; text-overflow: ellipsis; }
 .verify-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: var(--butter); border: 2px solid var(--ink); border-radius: 12px; padding: 10px 14px; margin: -6px 0 18px; font-size: 14px; }
 .verify-banner .btn { padding: 6px 14px; font-size: 13px; }
+.my-resumes { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 14px 2px 0; }
+.my-resumes .label { margin: 0; font-size: 14px; }
+.my-resumes .chip { font-size: 13px; padding: 6px 12px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

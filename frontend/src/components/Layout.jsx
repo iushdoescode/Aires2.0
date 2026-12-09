@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useAuth } from '../context/AuthContext'
-import { useApp } from '../context/AppContext'
 import { resendVerification, signOut } from '../api'
 import { BRAND } from '../config'
 import PixelMascot from './PixelMascot'
@@ -59,7 +58,6 @@ export function TopBar({ center = false }) {
 
 function AccountButton() {
   const { user, status } = useAuth()
-  const { setResume, clearHistory } = useApp()
   const navigate = useNavigate()
   const location = useLocation()
   const [open, setOpen] = useState(false)
@@ -82,10 +80,8 @@ function AccountButton() {
 
   async function logout() {
     setOpen(false)
+    // Signing out also clears this account's resume and history from the browser (see AppContext)
     await signOut().catch(() => {})
-    // The resume belongs to the account now, so this browser can't open it signed out
-    setResume(null)
-    clearHistory()
     navigate('/')
   }
 

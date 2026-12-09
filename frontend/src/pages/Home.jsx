@@ -4,7 +4,8 @@ import { motion, useAnimationControls } from 'framer-motion'
 import { Page, TopBar, popIn, stagger } from '../components/Layout'
 import PixelMascot from '../components/PixelMascot'
 import { useApp } from '../context/AppContext'
-import { uploadResume } from '../api'
+import { useAuth } from '../context/AuthContext'
+import { listResumes, uploadResume } from '../api'
 import { ACCEPTED_EXT, INTERVIEW_PRICE, MAX_FILE_BYTES } from '../config'
 
 const formatSize = (bytes) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)
@@ -17,6 +18,8 @@ const ACTIONS = [
 
 export default function Home() {
   const { resume, setResume } = useApp()
+  const { user } = useAuth()
+  const [mine, setMine] = useState([])
   const navigate = useNavigate()
   const location = useLocation()
   const inputRef = useRef(null)
@@ -57,6 +60,12 @@ export default function Home() {
     handleFile(e.dataTransfer.files?.[0])
   }
 
+  // Signed-in users can pick any of their earlier uploads, on any device
+  useEffect(() => {
+    if (!user) return setMine([])
+    listResumes().then(setMine).catch(() => setMine([]))
+  }, [user, resume?.id])
+
   const go = (to) => (resume ? navigate(to) : nudge('Upload a resume first.'))
 
   return (
@@ -95,7 +104,10 @@ export default function Home() {
               <>
                 <span className="file-name">{resume.name}</span>
                 <span>{formatSize(resume.size)}, ready</span>
-                <button className="btn" onClick={(e) => { e.stopPropagation(); inputRef.current?.click() }}>Replace file</button>
+                <div className="row" style={{ justifyContent: 'center' }}>
+                  <button className="btn" onClick={(e) => { e.stopPropagation(); inputRef.current?.click() }}>Replace file</button>
+                  <button className="btn" onClick={(e) => { e.stopPropagation(); setResume(null) }}>Remove</button>
+                </div>
               </>
             ) : (
               <>
@@ -113,6 +125,20 @@ export default function Home() {
           </div>
           {error && <p className="error-text">{error}</p>}
         </motion.div>
+
+        {mine.filter((r) => r.id !== resume?.id).length > 0 && (
+          <div className="my-resumes">
+            <span className="label">Your resumes</span>
+            <div className="chips">
+              {mine.filter((r) => r.id !== resume?.id).map((r) => (
+                <button key={r.id} className="btn chip" title={`Uploaded ${new Date(r.createdAt).toLocaleDateString()}`}
+                  onClick={() => { setError(''); setResume({ id: r.id, name: r.name, size: r.size }) }}>
+                  {r.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <motion.div className="actions-grid" variants={stagger} initial="hidden" animate="show">
           {ACTIONS.map((a) => (

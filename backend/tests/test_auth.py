@@ -200,3 +200,40 @@ def test_interview_needs_verified_email(client, outbox):
     assert client.post(f"/api/resume/{rid}/interview", json=body, headers=headers).status_code == 403
     client.post("/api/auth/verify-email", json={"token": link_token(outbox[-1])})
     assert client.post(f"/api/resume/{rid}/interview", json=body, headers=headers).status_code == 200
+
+
+# ---------- separation between accounts ----------
+
+def test_history_and_resume_lists_are_per_account(client, outbox):
+    _, a = signup(client, client_id="sep-a")
+    ha = bearer(a.json()["accessToken"], "sep-a")
+    rid = upload(client, ha)
+    client.get(f"/api/resume/{rid}/roast?heat=mild", headers=ha)
+    _, b = signup(client, client_id="sep-b")
+    hb = bearer(b.json()["accessToken"], "sep-b")
+
+    assert [r["id"] for r in client.get("/api/resumes", headers=ha).json()] == [rid]
+    assert client.get("/api/resumes", headers=hb).json() == []
+    assert len(client.get("/api/history", headers=ha).json()) == 1
+    assert client.get("/api/history", headers=hb).json() == []
+    # B clearing their history leaves A's alone
+    client.delete("/api/history", headers=hb)
+    assert len(client.get("/api/history", headers=ha).json()) == 1
+
+
+def test_other_accounts_cannot_touch_documents_pdfs_or_interviews(client, outbox):
+    _, a = signup(client, client_id="own-a")
+    ha = bearer(a.json()["accessToken"], "own-a")
+    client.post("/api/auth/verify-email", json={"token": link_token(outbox[-1])})
+    rid = upload(client, ha)
+    iid = client.get(f"/api/resume/{rid}/improve", headers=ha).json()["improvementId"]
+    interview = client.post(f"/api/resume/{rid}/interview", json={"role": "Engineer", "minutes": 15}, headers=ha).json()["interviewId"]
+
+    _, b = signup(client, client_id="own-b")
+    hb = bearer(b.json()["accessToken"], "own-b")
+    client.post("/api/auth/verify-email", json={"token": link_token(outbox[-1])})
+    assert client.get(f"/api/improvements/{iid}/document", headers=hb).status_code == 404
+    assert client.put(f"/api/improvements/{iid}/document", json={"document": {"sections": []}}, headers=hb).status_code == 404
+    assert client.put(f"/api/improvements/{iid}/decisions", json={"decisions": {}}, headers=hb).status_code == 404
+    assert client.get(f"/api/improvements/{iid}/pdf", headers=hb).status_code == 404
+    assert client.post(f"/api/interviews/{interview}/score", json={"transcript": []}, headers=hb).status_code == 404

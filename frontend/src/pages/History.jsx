@@ -33,7 +33,7 @@ export default function History() {
       <div className="page-head">
         <div>
           <h1 className="title">the paper trail.</h1>
-          <p className="subtitle">Everything you’ve run on this device.</p>
+          <p className="subtitle">Everything you’ve run on your account.</p>
         </div>
         {history.length > 0 && <button className="btn" onClick={clearHistory}>Clear history</button>}
       </div>
