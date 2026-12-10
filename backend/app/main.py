@@ -1,10 +1,14 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
-from .db import init_db
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from .db import engine, init_db
 from .llm import llm_configured
 from .routers import auth, history, interview, resume
 
@@ -31,9 +35,11 @@ app.include_router(interview.router)
 app.include_router(history.router)
 
 
-@app.get("/api/health")
-def health():
-    return {
+@app.api_route("/api/health", methods=["GET", "HEAD"])
+def health(deep: bool = False):
+    """Liveness check. ?deep=true also runs a tiny database query, which keeps a free
+    Supabase project from pausing; the scheduled keep-awake ping uses it."""
+    body = {
         "ok": True,
         "llm": settings.llm_provider if llm_configured() else "mock",
         "livekit": settings.livekit_enabled,
@@ -41,3 +47,11 @@ def health():
         "database": settings.database_url.split(":", 1)[0],
         "google": settings.google_enabled,
     }
+    if deep:
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+            body["databaseReachable"] = True
+        except SQLAlchemyError:
+            return JSONResponse({**body, "ok": False, "databaseReachable": False}, status_code=503)
+    return body

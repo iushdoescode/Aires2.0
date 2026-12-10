@@ -1,0 +1,10 @@
+.venv
+.env
+.env.*
+!.env.example
+tests
+uploads
+*.db
+__pycache__
+.pytest_cache
+Dockerfile
