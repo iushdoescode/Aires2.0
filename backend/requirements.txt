@@ -1,0 +1,4 @@
+# Everything: the web API plus the LiveKit interviewer agent's voice pipeline.
+# LiveKit Cloud (`lk agent create`) and the Dockerfile install this file. Render installs requirements-api.txt.
+-r requirements-api.txt
+livekit-agents[openai,silero]==1.9.1

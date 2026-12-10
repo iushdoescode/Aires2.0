@@ -24,7 +24,7 @@ Backend (Python 3.11):
 ```bash
 cd backend
 uv venv --python 3.11 .venv
-uv pip install --python .venv/Scripts/python.exe -r requirements-agent.txt -r requirements-dev.txt   # API, interviewer agent and tests
+uv pip install --python .venv/Scripts/python.exe -r requirements-dev.txt   # API, interviewer agent and tests
 cp .env.example .env
 .venv/Scripts/python.exe -m uvicorn app.main:app --reload --port 8000
 ```

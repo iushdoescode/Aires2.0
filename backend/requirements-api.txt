@@ -1,4 +1,4 @@
-# The web API (what Render runs). Versions pinned to what's tested locally.
+# The web API only (what Render installs). Versions pinned to what is tested locally.
 fastapi==0.165.2
 uvicorn[standard]==0.56.0
 python-multipart==0.0.34

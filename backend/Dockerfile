@@ -7,8 +7,8 @@ WORKDIR /app
 # Run as a non-root user
 RUN useradd --create-home --uid 10001 agent
 
-COPY requirements.txt requirements-agent.txt ./
-RUN pip install -r requirements-agent.txt
+COPY requirements.txt requirements-api.txt ./
+RUN pip install -r requirements.txt
 
 COPY app ./app
 COPY agent.py ./
