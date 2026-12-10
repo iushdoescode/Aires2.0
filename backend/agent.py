@@ -205,5 +205,9 @@ async def entrypoint(ctx: JobContext) -> None:
 
 
 if __name__ == "__main__":
-    init_db()
+    import sys
+
+    # `download-files` runs while building the image, where there's no database
+    if "download-files" not in sys.argv:
+        init_db()
     cli.run_app(server)

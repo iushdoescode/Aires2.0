@@ -24,7 +24,7 @@ Backend (Python 3.11):
 ```bash
 cd backend
 uv venv --python 3.11 .venv
-uv pip install --python .venv/Scripts/python.exe -r requirements.txt
+uv pip install --python .venv/Scripts/python.exe -r requirements-agent.txt -r requirements-dev.txt   # API, interviewer agent and tests
 cp .env.example .env
 .venv/Scripts/python.exe -m uvicorn app.main:app --reload --port 8000
 ```
@@ -77,6 +77,56 @@ Setup (all in `backend/.env`, see `.env.example`):
 
 Tests: `cd backend && .venv/Scripts/python -m pytest tests` (18 tests covering sign-up, login, rate limits, token
 rotation and reuse, verification, reset and access rules).
+
+## Deploy
+
+| Part | Host | Plan |
+|---|---|---|
+| Frontend | Vercel | Free |
+| API (FastAPI) | Render, Singapore | Free (sleeps after 15 idle minutes) |
+| Interviewer agent | LiveKit Cloud | Free (1,000 agent minutes/month) |
+| Database + files | Supabase | Free |
+
+The browser only ever talks to the Vercel domain: `frontend/vercel.json` forwards `/api/*` to Render. That keeps the
+sign-in cookie first-party (Safari blocks third-party cookies) and means no CORS in production.
+
+**0. Database (recommended).** Create the Supabase project in Singapore (`ap-southeast-1`), next to the API, with a
+private `resumes` bucket. Tables are created on first start.
+
+**1. API on Render.** Render > New > Blueprint > pick this repo. It reads `render.yaml` and asks for each secret:
+the values from your `backend/.env`. `JWT_SECRET` is generated for you. For `FRONTEND_URL`, `API_URL` and
+`CORS_ORIGINS`, enter your Vercel address once you have it (step 3); until then use a placeholder like
+`https://example.com`. Check `https://<service>.onrender.com/api/health` shows `"ok": true`.
+
+**2. Point Vercel at Render.** In `frontend/vercel.json`, replace `RENDER-SERVICE-NAME.onrender.com` with your
+Render address and push.
+
+**3. Frontend on Vercel.** Vercel > Add New > Project > import this repo, set **Root Directory** to `frontend`,
+deploy. `frontend/.env.production` already sets `VITE_API_URL=/`. Then go back to Render and set
+`FRONTEND_URL`, `API_URL` and `CORS_ORIGINS` to the Vercel address (e.g. `https://aires.vercel.app`).
+
+**4. Google sign-in.** In the Google OAuth client add the authorized JavaScript origin `https://<vercel-domain>`
+and the redirect URI `https://<vercel-domain>/api/auth/google/callback` (Google calls the Vercel domain, which
+forwards to Render).
+
+**5. Agent on LiveKit Cloud.**
+```powershell
+winget install LiveKit.LiveKitCLI
+lk cloud auth
+cd backend
+copy agent.secrets.example agent.secrets   # fill in DATABASE_URL and GROQ_API_KEY
+lk agent create --secrets-file agent.secrets
+```
+`lk agent deploy` ships later changes; `lk agent logs` shows output. Stop any `agent.py dev` running on your own
+computer against the same LiveKit project, or interviews may be sent to it instead.
+
+**6. Keep the API awake.** `.github/workflows/keep-awake.yml` calls the health check every 10 minutes, so Render's
+free service doesn't sleep (15 idle minutes) and Supabase's free database doesn't pause (7 idle days). In GitHub go
+to Settings > Secrets and variables > Actions > Variables and add `HEALTH_URL` =
+`https://<vercel-domain>/api/health?deep=true`, then run "Keep API awake" once from the Actions tab. One service
+running all month fits in Render's 750 free hours. GitHub can delay scheduled runs by a few minutes at busy times,
+and pauses schedules in repos with no commits for 60 days; an outside monitor (cron-job.org, UptimeRobot) on the
+same URL is a good backup.
 
 ## How the live interview works
 

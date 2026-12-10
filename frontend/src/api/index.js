@@ -1,10 +1,10 @@
 // Every call the UI makes to the outside world goes through here.
 // When VITE_API_URL is set, requests hit the FastAPI backend; otherwise mock data is returned.
-import { API_URL } from '../config'
+import { API_URL, USE_BACKEND } from '../config'
 import * as mock from '../data/mock'
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
-export const usingBackend = () => !!API_URL
+export const usingBackend = () => USE_BACKEND
 
 // Anonymous per-browser id, used before signing in (and to hand those uploads to the account on sign-in)
 export function clientId() {
@@ -133,7 +133,7 @@ export const googleSignInUrl = (next) =>
   `${API_URL}/api/auth/google/start?${new URLSearchParams({ next: next || '/', client_id: clientId() })}`
 
 export async function uploadResume(file) {
-  if (API_URL) {
+  if (USE_BACKEND) {
     const body = new FormData()
     body.append('file', file)
     return request('/api/resume', { method: 'POST', body })
@@ -143,26 +143,26 @@ export async function uploadResume(file) {
 }
 
 export async function roastResume(resumeId, heat) {
-  if (API_URL) return request(`/api/resume/${resumeId}/roast?heat=${heat}`)
+  if (USE_BACKEND) return request(`/api/resume/${resumeId}/roast?heat=${heat}`)
   await wait(900)
   return mock.roasts[heat]
 }
 
 // -> { improvementId, baseScore, items, decisions }
 export async function improveResume(resumeId) {
-  if (API_URL) return request(`/api/resume/${resumeId}/improve`)
+  if (USE_BACKEND) return request(`/api/resume/${resumeId}/improve`)
   await wait(900)
   return { improvementId: null, ...mock.rewrites, decisions: {} }
 }
 
 export async function saveDecisions(improvementId, decisions, finalScore) {
-  if (!API_URL || !improvementId) return
+  if (!USE_BACKEND || !improvementId) return
   return request(`/api/improvements/${improvementId}/decisions`, { method: 'PUT', json: { decisions, finalScore } })
 }
 
 // -> { interviewId, questions: [{ q, from }], livekit: boolean }
 export async function createInterview(resumeId, { role, minutes, difficulty }) {
-  if (API_URL) return request(`/api/resume/${resumeId}/interview`, { method: 'POST', json: { role, minutes, difficulty } })
+  if (USE_BACKEND) return request(`/api/resume/${resumeId}/interview`, { method: 'POST', json: { role, minutes, difficulty } })
   await wait(600)
   const count = minutes <= 15 ? 5 : minutes <= 30 ? 8 : 12
   return { interviewId: null, questions: mock.questionBank.slice(0, count), livekit: false }
@@ -174,7 +174,7 @@ export async function getLivekitToken(interviewId) {
 }
 
 export async function scoreInterview(interviewId, transcript, elapsed) {
-  if (API_URL && interviewId) return request(`/api/interviews/${interviewId}/score`, { method: 'POST', json: { transcript, elapsed } })
+  if (USE_BACKEND && interviewId) return request(`/api/interviews/${interviewId}/score`, { method: 'POST', json: { transcript, elapsed } })
   await wait(1100)
   return mock.scoreLocally(transcript)
 }

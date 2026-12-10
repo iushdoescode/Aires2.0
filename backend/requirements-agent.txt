@@ -1,0 +1,3 @@
+# The LiveKit interviewer agent: the API's packages plus the voice pipeline.
+-r requirements.txt
+livekit-agents[openai,silero]==1.9.1
