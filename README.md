@@ -1,45 +1,190 @@
+<div align="center">
+
 # AIRES
 
-Resume roast, rewrite and spoken mock interviews.
+**An AI resume coach that roasts your resume, rewrites it line by line, and runs a spoken mock interview.**
 
+[**Live demo →**](https://aires2-0.vercel.app)
+
+![React](https://img.shields.io/badge/React_18-20232A?logo=react&logoColor=61DAFB)
+![Vite](https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white)
+![Framer Motion](https://img.shields.io/badge/Framer_Motion-0055FF?logo=framer&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![Python](https://img.shields.io/badge/Python_3.11-3776AB?logo=python&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/Postgres-4169E1?logo=postgresql&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-3FCF8E?logo=supabase&logoColor=white)
+![LiveKit](https://img.shields.io/badge/LiveKit_Agents-FF6352?logo=webrtc&logoColor=white)
+![Groq](https://img.shields.io/badge/Groq_LLM-F55036)
+![Vercel](https://img.shields.io/badge/Vercel-000000?logo=vercel&logoColor=white)
+![Render](https://img.shields.io/badge/Render-46E3B7?logo=render&logoColor=black)
+
+</div>
+
+---
+
+## Contents
+
+- [What it does](#what-it-does)
+- [Tech stack](#tech-stack)
+- [Architecture](#architecture)
+- [How the main features work](#how-the-main-features-work)
+- [Project structure](#project-structure)
+- [Run it locally](#run-it-locally)
+- [Configuration](#configuration)
+- [Tests](#tests)
+- [Deploy](#deploy)
+- [API reference](#api-reference)
+- [License notes](#license-notes)
+
+## What it does
+
+Upload a PDF or Word resume, then pick one of three tools:
+
+| | Feature | What you get |
+|---|---|---|
+| 🔥 | **Roast** | Blunt, funny feedback at three heat levels (Mild, Spicy, Scorched). Every burn comes with a concrete fix. No account needed. |
+| ✍️ | **Improve** | Line-by-line rewrites with stronger verbs and measurable impact. Accept, skip or edit each one, polish the result in a page editor, then download it, **with your original PDF/DOCX design kept intact**. |
+| 🎙️ | **Interview** | A real-time voice interview with an AI interviewer. It asks questions built from your resume, follows up on your answers, and gives you a scorecard at the end. |
+
+Plus: email/password and Google sign-in, per-account history, and a playful animated UI with pixel-art mascots.
+
+## Tech stack
+
+| Layer | Technology | Why |
+|---|---|---|
+| **Frontend** | React 18, Vite, React Router 6 | Fast dev loop, simple client-side routing |
+| | Framer Motion | Page and card animations, animated scores, roaming mascots |
+| | livekit-client | Joins the WebRTC room for the voice interview |
+| **Backend** | FastAPI, Uvicorn, Pydantic Settings | Typed, async-friendly Python API |
+| | SQLAlchemy 2 + psycopg 3 | ORM over Postgres (SQLite locally) |
+| | pypdf, python-docx | Extract text from uploaded resumes |
+| | PyMuPDF | Write accepted rewrites into the original PDF in place |
+| | ReportLab | Generate the clean "simple PDF" export |
+| **AI** | Groq (`openai/gpt-oss-120b`), JSON mode | Roasts, rewrites, interview questions, scoring, resume structuring |
+| | Anthropic Claude (optional provider) | Drop-in alternative LLM |
+| **Voice** | LiveKit Agents 1.9 + LiveKit Cloud | Hosts the interviewer agent and the real-time audio room |
+| | Deepgram Nova-3 (STT), Cartesia Sonic-3 (TTS), Silero (VAD) | Speech in, speech out, turn detection |
+| **Auth** | Argon2id, PyJWT, Google OAuth 2.0 (PKCE) | Built from scratch, no auth vendor |
+| **Data** | Supabase Postgres + Supabase Storage | Database and original resume files |
+| **Hosting** | Vercel (frontend), Render (API), LiveKit Cloud (agent) | All on free plans |
+| **CI / ops** | GitHub Actions, pytest | Keep-awake health ping, backend test suite |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U([Browser<br/>React + Vite]) -->|"/api/* (same origin)"| V[Vercel<br/>static site + rewrites]
+    V -->|proxy| A[FastAPI on Render]
+    A --> DB[(Supabase<br/>Postgres)]
+    A --> S[(Supabase<br/>Storage)]
+    A --> G[Groq LLM]
+    A -->|join token + agent dispatch| LK[LiveKit Cloud]
+    U <-->|WebRTC audio| LK
+    LK <--> AG[Interviewer agent<br/>agent.py]
+    AG --> G
+    AG --> DB
+    GH[GitHub Actions<br/>every 10 min] -.->|/api/health?deep=true| V
 ```
-frontend/  React + Vite            -> talks to the API, joins LiveKit rooms
-backend/   FastAPI (app/)          -> resumes, roasts, rewrites, interviews, history
-           agent.py                -> LiveKit interviewer agent (STT -> LLM -> TTS)
-```
+
+- The browser only ever talks to the Vercel domain. `frontend/vercel.json` forwards `/api/*` to Render, which keeps the sign-in cookie first-party (Safari blocks third-party cookies) and removes the need for CORS in production.
+- The app also runs **with no keys at all**: SQLite instead of Postgres, a local folder instead of Storage, mock LLM replies, and the browser's own speech APIs instead of LiveKit. Each key you add switches one piece to the real service.
 
 | Piece | Local default | Production |
 | --- | --- | --- |
 | Database | SQLite file `backend/aires.db` | Supabase Postgres |
-| Object store (original files) | `backend/uploads/` | Supabase Storage bucket |
-| LLM | mock responses | Groq  |
+| Original files | `backend/uploads/` | Supabase Storage bucket |
+| LLM | mock responses | Groq |
 | Live interview | browser speech APIs | LiveKit Cloud + `agent.py` |
 
-The app runs end to end with no keys at all. Each key you add switches one piece to the real service.
+## How the main features work
 
-## Run it
+### 🔥 Roast
 
-Backend (Python 3.11):
+The resume's extracted text goes to the LLM with a heat-specific prompt and comes back as structured JSON (an overall score plus a burn and a fix per section). Results are cached per resume and heat level; `?fresh=true` makes a new one.
+
+### ✍️ Improve and download
+
+1. **Rewrites.** The LLM picks the weakest lines and proposes rewrites of about the same length. Your accept/skip/edit choices are saved as you go.
+2. **Editor** (`/improve/edit`). The resume is split into sections and entries so you can polish it on a page. The AI does the split, but its answer is only used if it keeps at least 90% of your words; otherwise a rule-based parser takes over (capitalised headings, date ranges start entries, bullet markers, wrapped lines joined).
+3. **Two downloads:**
+   - **Original layout** keeps your design. For PDFs (`backend/app/original_edit.py`), each original line is located on the page, only its text is removed, and the rewrite is drawn in the same spot, size and colour. It uses the file's own embedded font when that font has every needed character, otherwise the closest standard font. A rewrite has to fit in the lines the original used (the font may shrink slightly); if it can't, the original line is kept and the app tells you which ones. DOCX files keep each paragraph's formatting.
+   - **Simple PDF** is a clean one-column PDF of the editor page, including every manual edit.
+
+### 🎙️ Live interview
+
+1. The API asks the LLM for questions tailored to the resume, role, length and difficulty, and saves them.
+2. The browser requests a LiveKit token. The token tells LiveKit to dispatch the `interviewer` agent into that room.
+3. `agent.py` loads the interview, listens (Silero VAD + Deepgram STT), thinks (Groq) and speaks (Cartesia TTS). It walks through the saved questions with a `next_question` tool and asks follow-ups in between.
+4. Every line is saved to the database and streamed to the browser's transcript panel. Pause, resume and repeat travel as data messages; typed answers go in as chat.
+5. When it ends, `/score` grades the transcript and stores a scorecard.
+
+If LiveKit isn't configured or the room can't be joined, the interview falls back to the browser's built-in speech synthesis and recognition.
+
+### 🔐 Authentication (built from scratch)
+
+- **Email + password:** Argon2id hashes, constant-time checks (unknown emails are checked against a dummy hash), and rate limiting of 5 failed logins per email and per IP per 15 minutes.
+- **Sessions:** a 15-minute access JWT kept in memory, plus a 30-day refresh token in an httpOnly cookie scoped to `/api/auth`, stored only as a SHA-256 hash. Refresh tokens rotate on every use; replaying an old one revokes the whole login (theft detection), with a 30-second grace for parallel tabs.
+- **Email verification and password reset:** single-use, expiring tokens (24 h and 1 h). A reset signs out every device, and forgot-password answers the same whether or not the email exists.
+- **Google:** server-side authorization code flow with PKCE and a signed state cookie; the ID token is verified against Google's keys.
+- **Access rules:** visitors can upload and roast. Improve, downloads and history need an account; interviews also need a verified email. Uploads made before signing in move to the account on first sign-in.
+
+## Project structure
+
+```
+AIRES2.0/
+├── frontend/                   React + Vite app (deployed to Vercel)
+│   ├── src/
+│   │   ├── pages/              Home, Roast, Improve, ResumeEditor, InterviewSetup,
+│   │   │                       InterviewLive, Scorecard, History, Auth
+│   │   ├── components/         Layout, ErrorBoundary, PixelMascot, Roamer, AnimatedNumber
+│   │   ├── context/            AppContext (resume state), AuthContext (session)
+│   │   ├── hooks/              useLiveKitInterview
+│   │   └── api/                API client (falls back to mock data with no backend)
+│   └── vercel.json             /api rewrites, SPA fallback, security headers
+├── backend/
+│   ├── app/                    FastAPI API (deployed to Render)
+│   │   ├── main.py             App setup, CORS, health check
+│   │   ├── routers/            auth, resume, interview, history
+│   │   ├── llm.py, prompts.py  LLM client and all prompts
+│   │   ├── original_edit.py    In-place PDF/DOCX editing
+│   │   ├── documents.py        Editor document model and simple-PDF export
+│   │   ├── parsing.py          Resume text extraction
+│   │   ├── security.py, auth.py  Passwords, JWTs, tokens, access rules
+│   │   └── models.py, db.py, storage.py
+│   ├── agent.py                LiveKit interviewer agent (deployed to LiveKit Cloud)
+│   ├── tests/                  pytest suite
+│   └── Dockerfile              Agent image
+├── render.yaml                 Render blueprint for the API
+└── .github/workflows/          Keep-awake health ping
+```
+
+## Run it locally
+
+**Prerequisites:** Python 3.11, Node 18+, and [uv](https://docs.astral.sh/uv/) (or plain pip).
+
+**1. Backend**
 
 ```bash
 cd backend
 uv venv --python 3.11 .venv
-uv pip install --python .venv/Scripts/python.exe -r requirements-dev.txt   # API, interviewer agent and tests
-cp .env.example .env
+uv pip install --python .venv/Scripts/python.exe -r requirements-dev.txt
+cp .env.example .env            # works as-is with no keys
 .venv/Scripts/python.exe -m uvicorn app.main:app --reload --port 8000
 ```
 
-Frontend (in another terminal):
+(On macOS/Linux use `.venv/bin/python` instead of `.venv/Scripts/python.exe`.)
+
+**2. Frontend** (in another terminal)
 
 ```bash
 cd frontend
-node "C:/Program Files/nodejs/node_modules/pnpm/bin/pnpm.cjs" install
-node "C:/Program Files/nodejs/node_modules/pnpm/bin/pnpm.cjs" dev
+pnpm install
+pnpm dev                        # http://localhost:5173
 ```
 
-`frontend/.env.development` points the app at `http://localhost:8000`. Delete it to go back to front-end-only mock mode.
+`frontend/.env.development` points the app at `http://localhost:8000`. Delete it to run the frontend alone on mock data.
 
-Interviewer agent (only once LiveKit keys are in `backend/.env`):
+**3. Interviewer agent** (optional, needs LiveKit keys in `backend/.env`)
 
 ```bash
 cd backend
@@ -47,88 +192,66 @@ cd backend
 .venv/Scripts/python.exe agent.py dev
 ```
 
+## Configuration
 
+Everything lives in `backend/.env`; see `backend/.env.example` for the full list.
 
-## Downloading the improved resume
+| Variable | Needed for |
+|---|---|
+| `DATABASE_URL` | Postgres (leave empty for SQLite) |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `SUPABASE_BUCKET` | Storing original files in Supabase Storage |
+| `GROQ_API_KEY` | Real AI output (otherwise mock replies) |
+| `LLM_PROVIDER`, `ANTHROPIC_API_KEY` | Switching the LLM to Claude (`LLM_PROVIDER=anthropic`) |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Voice interviews |
+| `AGENT_STT`, `AGENT_TTS` | Interviewer speech models (default `deepgram/nova-3`, `cartesia/sonic-3`) |
+| `JWT_SECRET` | Signing sessions (required with Postgres) |
+| `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | Sending verification/reset emails (otherwise links print to the console) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in (the button appears once both are set) |
+| `FRONTEND_URL`, `API_URL`, `CORS_ORIGINS` | Production URLs |
 
-Two downloads in the editor (`/improve/edit`):
+<details>
+<summary><b>Setting up Gmail and Google sign-in</b></summary>
 
-- **Original layout** (`GET /api/improvements/{id}/original`): the uploaded PDF or DOCX itself with the
-  accepted rewrites written in, so the design stays exactly the same. For PDFs (`backend/app/original_edit.py`,
-  PyMuPDF) each original line is found on the page, only its text is removed, and the rewrite is drawn in the
-  same place, size and colour, using the file's own font when it has every character (and a real space),
-  otherwise the closest standard font. A rewrite must fit in the lines the original used (the font may shrink
-  slightly); if it doesn't, the original line is kept and listed in `X-Skipped-Lines`. DOCX keeps each
-  paragraph's formatting. Legacy `.doc` files and scanned PDFs aren't supported.
-- **Simple PDF** (`GET /api/improvements/{id}/pdf`): a clean one-column PDF of the editor page, with every edit.
+- **Gmail SMTP:** create an app password (Google Account > Security > App passwords), then set `SMTP_HOST=smtp.gmail.com`, `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM`.
+- **Google sign-in:** in Google Cloud Console create an OAuth client ID (Web application) with the redirect URI `http://localhost:8000/api/auth/google/callback` (add your production URL later), then set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 
-The editor's sections come from the AI, checked to keep at least 90% of the resume's words; otherwise a
-rule-based split (capitalised headings, a trailing date starts an entry, bullet markers, wrapped lines joined).
+</details>
 
-PyMuPDF is licensed under the AGPL-3.0: fine for this open-source project, but a closed-source product would
-need Artifex's commercial licence.
+## Tests
 
-## Authentication
+```bash
+cd backend
+.venv/Scripts/python.exe -m pytest tests
+```
 
-Built from scratch in FastAPI (`backend/app/routers/auth.py`, `security.py`, `auth.py`):
-
-- **Email + password**: Argon2id hashes, constant-time checks against a dummy hash for unknown emails, and
-  rate limiting (5 failed logins per email and per IP per 15 minutes).
-- **Sessions**: a 15-minute access JWT kept in browser memory, plus a 30-day refresh token in an httpOnly
-  cookie scoped to `/api/auth`, stored only as a SHA-256 hash. Refresh tokens rotate on every use; replaying an
-  already-rotated token revokes that whole login (theft detection), with a 30-second grace for parallel tabs.
-- **Email verification and password reset**: single-use, expiring tokens (24 hours and 1 hour). A reset signs out
-  every device. Forgot-password answers the same whether or not the email exists.
-- **Google**: server-side authorization code flow with PKCE and a signed state cookie; the ID token is verified
-  against Google's keys. A verified Google email links to an existing account with that email.
-- **Access rules**: visitors can upload and roast. Improve, PDF export and history need an account; interviews
-  also need a verified email. Uploads made before signing in move to the account on first sign-in.
-
-Setup (all in `backend/.env`, see `.env.example`):
-
-1. `JWT_SECRET`: a long random string (required with Postgres).
-2. Email: without `SMTP_*` the verification and reset links are printed in the backend console. For Gmail, create
-   an app password (Google Account > Security > App passwords) and set `SMTP_HOST=smtp.gmail.com`,
-   `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`.
-3. Google: in Google Cloud Console create an OAuth client ID (Web application) with the authorized redirect URI
-   `http://localhost:8000/api/auth/google/callback` (plus your production API URL later), then set
-   `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. The Google button appears once both are set.
-
-Tests: `cd backend && .venv/Scripts/python -m pytest tests` (18 tests covering sign-up, login, rate limits, token
-rotation and reuse, verification, reset and access rules).
+32 tests cover sign-up, login, rate limits, refresh-token rotation and reuse detection, email verification, password reset, access rules, the health check, config handling, damaged uploads, the rule-based resume parser, and in-place PDF/DOCX editing end to end.
 
 ## Deploy
 
-| Part | Host | Plan |
+Everything runs on free plans:
+
+| Part | Host | Notes |
 |---|---|---|
-| Frontend | Vercel | Free |
-| API (FastAPI) | Render, Singapore | Free (sleeps after 15 idle minutes) |
-| Interviewer agent | LiveKit Cloud | Free (1,000 agent minutes/month) |
-| Database + files | Supabase | Free |
+| Frontend | Vercel | Root directory `frontend` |
+| API | Render (Singapore) | Sleeps after 15 idle minutes, kept awake by a ping |
+| Interviewer agent | LiveKit Cloud | 1,000 free agent minutes/month |
+| Database + files | Supabase | Pauses after 7 idle days, also kept awake by the ping |
 
-The browser only ever talks to the Vercel domain: `frontend/vercel.json` forwards `/api/*` to Render. That keeps the
-sign-in cookie first-party (Safari blocks third-party cookies) and means no CORS in production.
+<details>
+<summary><b>Step-by-step deploy guide</b></summary>
 
-**0. Database (recommended).** Create the Supabase project in Singapore (`ap-southeast-1`), next to the API, with a
-private `resumes` bucket. Tables are created on first start.
+**0. Database.** Create a Supabase project (ideally in the same region as the API) with a private `resumes` bucket. Tables are created on first start.
 
-**1. API on Render.** Render > New > Blueprint > pick this repo. It reads `render.yaml` and asks for each secret:
-the values from your `backend/.env`. `JWT_SECRET` is generated for you. For `FRONTEND_URL`, `API_URL` and
-`CORS_ORIGINS`, enter your Vercel address once you have it (step 3); until then use a placeholder like
-`https://example.com`. Check `https://<service>.onrender.com/api/health` shows `"ok": true`.
+**1. API on Render.** Render > New > Blueprint > pick this repo. It reads `render.yaml` and asks for each secret (the values from your `backend/.env`); `JWT_SECRET` is generated for you. For `FRONTEND_URL`, `API_URL` and `CORS_ORIGINS`, use a placeholder like `https://example.com` until step 3. Check that `https://<service>.onrender.com/api/health` shows `"ok": true`.
 
-**2. Point Vercel at Render.** In `frontend/vercel.json`, replace `RENDER-SERVICE-NAME.onrender.com` with your
-Render address and push.
+**2. Point Vercel at Render.** In `frontend/vercel.json`, set the `/api` rewrite destination to your Render address and push.
 
-**3. Frontend on Vercel.** Vercel > Add New > Project > import this repo, set **Root Directory** to `frontend`,
-deploy. `frontend/.env.production` already sets `VITE_API_URL=/`. Then go back to Render and set
-`FRONTEND_URL`, `API_URL` and `CORS_ORIGINS` to the Vercel address (e.g. `https://aires.vercel.app`).
+**3. Frontend on Vercel.** Vercel > Add New > Project > import this repo, set **Root Directory** to `frontend`, deploy. `frontend/.env.production` already sets `VITE_API_URL=/`. Then set `FRONTEND_URL`, `API_URL` and `CORS_ORIGINS` on Render to the Vercel address (no trailing slash).
 
-**4. Google sign-in.** In the Google OAuth client add the authorized JavaScript origin `https://<vercel-domain>`
-and the redirect URI `https://<vercel-domain>/api/auth/google/callback` (Google calls the Vercel domain, which
-forwards to Render).
+**4. Google sign-in.** In the Google OAuth client add the JavaScript origin `https://<vercel-domain>` and the redirect URI `https://<vercel-domain>/api/auth/google/callback`.
 
 **5. Agent on LiveKit Cloud.**
+
 ```powershell
 winget install LiveKit.LiveKitCLI
 lk cloud auth
@@ -136,38 +259,43 @@ cd backend
 copy agent.secrets.example agent.secrets   # fill in DATABASE_URL and GROQ_API_KEY
 lk agent create --secrets-file agent.secrets
 ```
-`lk agent deploy` ships later changes; `lk agent logs` shows output. Stop any `agent.py dev` running on your own
-computer against the same LiveKit project, or interviews may be sent to it instead.
 
-**6. Keep the API awake.** `.github/workflows/keep-awake.yml` calls the health check every 10 minutes, so Render's
-free service doesn't sleep (15 idle minutes) and Supabase's free database doesn't pause (7 idle days). In GitHub go
-to Settings > Secrets and variables > Actions > Variables and add `HEALTH_URL` =
-`https://<vercel-domain>/api/health?deep=true`, then run "Keep API awake" once from the Actions tab. One service
-running all month fits in Render's 750 free hours. GitHub can delay scheduled runs by a few minutes at busy times,
-and pauses schedules in repos with no commits for 60 days; an outside monitor (cron-job.org, UptimeRobot) on the
-same URL is a good backup.
+`lk agent deploy` ships later changes and `lk agent logs` shows output. Stop any local `agent.py dev` running against the same LiveKit project, or interviews may be routed to it.
 
-## How the live interview works
+**6. Keep the API awake.** `.github/workflows/keep-awake.yml` calls the deep health check every 10 minutes. In GitHub go to Settings > Secrets and variables > Actions > Variables, add `HEALTH_URL` = `https://<vercel-domain>/api/health?deep=true`, then run "Keep API awake" once from the Actions tab. An outside monitor (cron-job.org, UptimeRobot) on the same URL is a good backup, since GitHub can delay scheduled runs.
 
-1. The browser asks the API to create an interview. The LLM writes questions from the resume, and they're saved to the database.
-2. The browser asks for a LiveKit token. The token tells LiveKit to dispatch the `interviewer` agent into that room.
-3. `agent.py` loads the interview, then listens (VAD + STT), replies with the LLM and speaks (TTS). It asks the saved questions in order through a `next_question` tool.
-4. Each line of the conversation is written to the `interviews.transcript` column and sent to the browser for the transcript panel. Pause, resume and repeat travel as data messages. Typed answers go in as chat.
-5. When the interview ends, the browser calls `/score`. The API grades the saved transcript and stores the scorecard.
+</details>
 
-If LiveKit isn't configured or the room can't be joined, the interview falls back to the browser's built-in speech.
+## API reference
 
-## API
+<details>
+<summary><b>All endpoints</b> (everything is under <code>/api</code>)</summary>
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/api/resume` | multipart `file`; parses text, stores the file |
-| GET | `/api/resume/{id}/roast?heat=mild\|spicy\|scorched` | cached per heat, `&fresh=true` to redo |
-| GET | `/api/resume/{id}/improve` | returns `improvementId`, rewrites, saved decisions |
-| PUT | `/api/improvements/{id}/decisions` | accept/skip choices + edited text |
-| POST | `/api/resume/{id}/interview` | `{role, minutes, difficulty}` -> questions |
-| POST | `/api/interviews/{id}/token` | LiveKit join token with agent dispatch |
-| POST | `/api/interviews/{id}/score` | grades and saves the scorecard |
-| GET / DELETE | `/api/history` | everything this browser has run |
+| GET, HEAD | `/health?deep=true` | Liveness; `deep` also checks the database |
+| POST | `/auth/signup`, `/auth/login`, `/auth/logout` | Email/password sessions |
+| POST | `/auth/refresh` | Rotates the refresh cookie, returns a new access token |
+| GET | `/auth/me`, `/auth/config` | Current user; which sign-in methods are enabled |
+| POST | `/auth/verify-email`, `/auth/resend-verification` | Email verification |
+| POST | `/auth/forgot-password`, `/auth/reset-password` | Password reset |
+| GET | `/auth/google/start`, `/auth/google/callback` | Google OAuth |
+| POST | `/resume` | Multipart `file`; extracts text and stores the original |
+| GET | `/resumes` | Your uploaded resumes |
+| GET | `/resume/{id}/roast?heat=mild\|spicy\|scorched` | Cached per heat; `&fresh=true` to redo |
+| GET | `/resume/{id}/improve` | Rewrites plus saved decisions |
+| PUT | `/improvements/{id}/decisions` | Accept/skip choices and edited text |
+| GET, PUT | `/improvements/{id}/document` | Editor document |
+| POST | `/improvements/{id}/document/reset` | Undo manual edits |
+| GET | `/improvements/{id}/pdf` | Simple PDF |
+| GET | `/improvements/{id}/original` | Original PDF/DOCX with rewrites applied in place |
+| POST | `/resume/{id}/interview` | `{role, minutes, difficulty}` → questions |
+| POST | `/interviews/{id}/token` | LiveKit join token with agent dispatch |
+| POST | `/interviews/{id}/score` | Grades the transcript and saves the scorecard |
+| GET, DELETE | `/history` | Your past runs |
 
-Each browser gets an anonymous `X-Client-Id` (in localStorage) so visitors only see their own data. Swap it for real auth when you add accounts.
+</details>
+
+## License notes
+
+PyMuPDF, used for in-place PDF editing, is licensed under the AGPL-3.0. That's fine for this open-source project, but a closed-source product would need Artifex's commercial license.
