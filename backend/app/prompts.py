@@ -333,10 +333,14 @@ def structure(text: str) -> dict:
         'A skills section is kind "entries" with one entry whose bullets are its lines, '
         'keeping a label like "Skills:" off the bullet text.'
     )
+    # Time budget: the editor waits on this, and Vercel drops proxied requests after 120 s.
+    # One retry, and only for a bad answer, never after a timeout or rate limit.
     for _ in range(2):
         try:
-            out = _validated(DocumentOut, complete_json(system, user, temperature=0.1)).model_dump()
-        except LLMError:
+            out = _validated(DocumentOut, complete_json(system, user, temperature=0.1, timeout=30)).model_dump()
+        except LLMError as e:
+            if not e.retryable:
+                return fallback
             continue
         if out["sections"] and _coverage(text, out) >= 0.9:
             break

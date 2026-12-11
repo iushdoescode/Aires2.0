@@ -9,7 +9,10 @@ from .config import get_settings
 
 
 class LLMError(RuntimeError):
-    pass
+    def __init__(self, message: str, retryable: bool = True):
+        super().__init__(message)
+        # False for rate limits and timeouts: trying again straight away only makes the user wait longer
+        self.retryable = retryable
 
 
 def llm_configured() -> bool:
@@ -29,21 +32,24 @@ def _parse_json(text: str) -> dict | list:
         raise LLMError(f"Model returned invalid JSON: {e}") from e
 
 
-def _groq(system: str, user: str, temperature: float = 0.7) -> str:
+def _groq(system: str, user: str, temperature: float = 0.7, timeout: float = 60) -> str:
     s = get_settings()
-    res = httpx.post(
-        f"{s.groq_base_url}/chat/completions",
-        headers={"Authorization": f"Bearer {s.groq_api_key}"},
-        json={
-            "model": s.groq_model,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "response_format": {"type": "json_object"},
-            "temperature": temperature,
-        },
-        timeout=60,
-    )
+    try:
+        res = httpx.post(
+            f"{s.groq_base_url}/chat/completions",
+            headers={"Authorization": f"Bearer {s.groq_api_key}"},
+            json={
+                "model": s.groq_model,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                "response_format": {"type": "json_object"},
+                "temperature": temperature,
+            },
+            timeout=timeout,
+        )
+    except httpx.TimeoutException as e:
+        raise LLMError("The AI took too long to answer.", retryable=False) from e
     if res.status_code >= 400:
-        raise LLMError(f"Groq error {res.status_code}: {res.text[:300]}")
+        raise LLMError(f"Groq error {res.status_code}: {res.text[:300]}", retryable=res.status_code not in (429, 503))
     return res.json()["choices"][0]["message"]["content"]
 
 
@@ -77,8 +83,8 @@ def _anthropic(system: str, user: str) -> str:
     return "".join(b.text for b in response.content if b.type == "text")
 
 
-def complete_json(system: str, user: str, temperature: float = 0.7) -> dict | list:
+def complete_json(system: str, user: str, temperature: float = 0.7, timeout: float = 60) -> dict | list:
     s = get_settings()
     system = system + "\n\nRespond with a single JSON object only. No markdown, no commentary."
-    raw = _anthropic(system, user) if s.llm_provider == "anthropic" else _groq(system, user, temperature)
+    raw = _anthropic(system, user) if s.llm_provider == "anthropic" else _groq(system, user, temperature, timeout)
     return _parse_json(raw)

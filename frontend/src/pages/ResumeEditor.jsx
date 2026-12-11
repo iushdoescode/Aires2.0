@@ -52,6 +52,8 @@ export default function ResumeEditor() {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState(null) // result of the original-layout download
   const dirty = useRef(false)
+  const [attempt, setAttempt] = useState(0) // bump to load again after a failure
+  const [slow, setSlow] = useState(false)
 
   useEffect(() => {
     if (!usingBackend()) {
@@ -59,8 +61,15 @@ export default function ResumeEditor() {
       return
     }
     let cancelled = false
-    improveResume(resume.id)
-      .then((d) => getDocument(d.improvementId).then((r) => ({ id: d.improvementId, ...r })))
+    setError('')
+    setSlow(false)
+    // The first visit has the AI lay out the resume, which can take a while; never spin forever
+    const slowTimer = setTimeout(() => !cancelled && setSlow(true), 8000)
+    const giveUp = new Promise((_, reject) => setTimeout(() => reject(new Error('Laying out your resume is taking too long.')), 130000))
+    Promise.race([
+      improveResume(resume.id).then((d) => getDocument(d.improvementId).then((r) => ({ id: d.improvementId, ...r }))),
+      giveUp,
+    ])
       .then(({ id, document, unmatched }) => {
         if (cancelled) return
         setImprovementId(id)
@@ -72,9 +81,10 @@ export default function ResumeEditor() {
         if (e.status === 404) setResume(null)
         else setError(e.message)
       })
-    return () => { cancelled = true }
+      .finally(() => clearTimeout(slowTimer))
+    return () => { cancelled = true; clearTimeout(slowTimer) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resume.id])
+  }, [resume.id, attempt])
 
   // Autosave shortly after each edit
   useEffect(() => {
@@ -180,8 +190,15 @@ export default function ResumeEditor() {
         </div>
       </div>
 
-      {error && <p className="error-text">{error}</p>}
-      {!doc && !error && <Loading text="Laying out your resume…" shape="star" />}
+      {error && (
+        <div className="row">
+          <p className="error-text">{error}</p>
+          {!doc && usingBackend() && <button className="btn" onClick={() => setAttempt((n) => n + 1)}>Try again</button>}
+        </div>
+      )}
+      {!doc && !error && (
+        <Loading text={slow ? 'Still laying out your resume… the first time takes up to a minute.' : 'Laying out your resume…'} shape="star" />
+      )}
 
       {doc && (
         <>
