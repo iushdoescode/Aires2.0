@@ -15,17 +15,27 @@ export default function Roamer({ shape = 'fish', bottom = 40, cell = 16 }) {
       while (alive) {
         const max = Math.max(window.innerWidth - width - 24, 24)
         setFlip(!goingRight)
-        await controls.start({
-          x: goingRight ? max : 24,
-          transition: { duration: 14 + Math.random() * 6, ease: 'easeInOut' },
-        })
+        try {
+          await controls.start({
+            x: goingRight ? max : 24,
+            transition: { duration: 14 + Math.random() * 6, ease: 'easeInOut' },
+          })
+        } catch {
+          return // the page unmounted mid-swim
+        }
+        if (!alive) return
         goingRight = !goingRight
       }
     }
-    controls.set({ x: 24 })
-    swim()
+    // Wait a frame so the motion element is mounted before driving it
+    const frame = requestAnimationFrame(() => {
+      if (!alive) return
+      controls.set({ x: 24 })
+      swim()
+    })
     return () => {
       alive = false
+      cancelAnimationFrame(frame)
       controls.stop()
     }
   }, [controls, cell])

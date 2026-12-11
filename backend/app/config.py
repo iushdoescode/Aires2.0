@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -62,6 +63,18 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: str = ""
     mail_from: str = ""
+
+    @field_validator("frontend_url", "api_url", "livekit_url", "supabase_url", mode="after")
+    @classmethod
+    def _no_trailing_slash(cls, value: str) -> str:
+        # "https://site.app/" + "/api/..." would give "//api", which Google rejects as a different redirect URI
+        return value.strip().rstrip("/")
+
+    @field_validator("cors_origins", mode="after")
+    @classmethod
+    def _clean_origins(cls, value: str) -> str:
+        # Browsers send origins without a trailing slash, so "https://site.app/" would never match
+        return ",".join(o.strip().rstrip("/") for o in value.split(",") if o.strip())
 
     @property
     def google_enabled(self) -> bool:

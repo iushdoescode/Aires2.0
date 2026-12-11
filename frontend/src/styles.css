@@ -413,3 +413,6 @@ button, input, textarea { font: inherit; color: inherit; }
 .my-resumes { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 14px 2px 0; }
 .my-resumes .label { margin: 0; font-size: 14px; }
 .my-resumes .chip { font-size: 13px; padding: 6px 12px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Error boundary */
+.crash-card { max-width: 520px; margin: 80px auto; display: grid; gap: 14px; }

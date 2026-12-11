@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { AnimatePresence } from 'framer-motion'
+import ErrorBoundary from './components/ErrorBoundary'
 import { useApp } from './context/AppContext'
 import Home from './pages/Home'
 import Roast from './pages/Roast'
@@ -20,7 +20,9 @@ function RequireResume({ children }) {
 export default function App() {
   const location = useLocation()
   return (
-    <AnimatePresence mode="wait">
+    // Each page fades in on its own (see Page). No exit wait: with AnimatePresence mode="wait" a
+    // fade-out that never reported finishing left the old page invisible and the new one unmounted.
+    <ErrorBoundary resetKey={location.pathname}>
       <Routes location={location} key={location.pathname}>
         <Route path="/" element={<Home />} />
         <Route path="/roast" element={<RequireResume><Roast /></RequireResume>} />
@@ -38,6 +40,6 @@ export default function App() {
         <Route path="/auth/callback" element={<AuthCallback />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </AnimatePresence>
+    </ErrorBoundary>
   )
 }

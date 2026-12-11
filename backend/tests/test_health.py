@@ -20,3 +20,9 @@ def test_deep_health_reports_a_broken_database(client, monkeypatch):
     monkeypatch.setattr(main, "engine", Down())
     r = client.get("/api/health?deep=true")
     assert r.status_code == 503 and r.json()["databaseReachable"] is False
+
+
+def test_damaged_pdf_is_a_clear_400_not_a_crash(client):
+    r = client.post("/api/resume", files={"file": ("broken.pdf", b"%PDF-1.4 not really a pdf", "application/pdf")},
+                    headers={"X-Client-Id": "test-damaged"})
+    assert r.status_code in (400, 422) and "damaged" in r.text

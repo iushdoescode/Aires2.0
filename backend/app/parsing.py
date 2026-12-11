@@ -11,6 +11,15 @@ class UnreadableResume(ValueError):
 
 
 def extract_text(filename: str, data: bytes) -> str:
+    try:
+        return _extract_text(filename, data)
+    except UnreadableResume:
+        raise
+    except Exception as exc:  # damaged or mislabeled files: pypdf/python-docx raise many error types
+        raise UnreadableResume("That file looks damaged or isn't really a PDF/Word document. Try exporting it again.") from exc
+
+
+def _extract_text(filename: str, data: bytes) -> str:
     ext = filename.rsplit(".", 1)[-1].lower()
     if ext == "pdf":
         reader = PdfReader(io.BytesIO(data))

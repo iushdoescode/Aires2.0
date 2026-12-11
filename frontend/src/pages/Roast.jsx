@@ -89,8 +89,9 @@ export default function Roast() {
           </motion.div>
 
           <div className="roast-grid">
-            {data.items.map((item) => (
-              <motion.div key={item.section} className="card roast-card" variants={popIn} whileHover={{ y: -4 }}>
+            {data.items.map((item, i) => (
+              // Sections can repeat (two "Experience" burns), so the index keeps keys unique
+              <motion.div key={`${i}-${item.section}`} className="card roast-card" variants={popIn} whileHover={{ y: -4 }}>
                 <h4>{item.section}</h4>
                 <p className="quote">“{item.quote}”</p>
                 <p className="burn">{item.burn}</p>
