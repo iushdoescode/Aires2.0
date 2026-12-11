@@ -27,7 +27,7 @@ app.add_middleware(
     allow_credentials=True,  # the refresh-token cookie
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["Content-Disposition"],
+    expose_headers=["Content-Disposition", "X-Applied-Count", "X-Skipped-Lines"],
 )
 app.include_router(auth.router)
 app.include_router(resume.router)

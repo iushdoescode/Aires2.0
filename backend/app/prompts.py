@@ -1,5 +1,8 @@
 """Prompts and output checks for each feature. Falls back to mock data when no LLM key is set."""
+import re
+import unicodedata
 import uuid
+from collections import Counter
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -96,7 +99,9 @@ def improve(text: str) -> dict:
         "and drop buzzwords like 'results-driven' or 'synergy'. Use only facts stated in the resume: "
         "never add platforms, tools, employers, degrees, subjects or numbers that it doesn't mention. "
         "Where a detail is needed but unknown, use an uppercase placeholder in brackets for the user "
-        "to fill in, like [X]%, [N], [PLATFORMS], [TOOLS] or [DEGREE]."
+        "to fill in, like [X]%, [N], [PLATFORMS], [TOOLS] or [DEGREE]. "
+        "Keep each rewrite about as long as the line it replaces (at most about 15% longer, shorter is "
+        "fine), so it fits the same space in the user's own layout; make it stronger, not longer."
     )
     user = (
         f"{_resume_block(text)}\n\n"
@@ -176,22 +181,145 @@ class DocumentOut(BaseModel):
     sections: list[DocSection]
 
 
+_BULLET_MARKERS = "•·∗*▪●○■◦‣⁃-–"
+_MONTHS = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?"
+_DATE_RANGE = re.compile(
+    rf"((?:{_MONTHS}\s*)?(?:19|20)\d{{2}}\s*(?:[-–—]|to)\s*(?:(?:{_MONTHS}\s*)?(?:19|20)\d{{2}}|present|current|now)"
+    rf"|(?:{_MONTHS}\s*)?(?:19|20)\d{{2}})\s*$",
+    re.I,
+)
+_HEADING_WORDS = {
+    "summary", "profile", "objective", "about", "experience", "work experience", "professional experience",
+    "employment", "education", "skills", "technical skills", "projects", "personal projects", "certifications",
+    "achievements", "awards", "publications", "languages", "interests", "volunteering", "leadership", "activities",
+}
+# Characters models often garble inside JSON; the structure only needs plain equivalents
+_PLAIN_TEXT = str.maketrans({"\u2013": "-", "\u2014": "-", "\u2192": "->", "\u2022": "-", "\u00b7": "-",
+                             "\u2217": "*", "\u2011": "-", "\u2010": "-", "\u00a0": " "})
+
+
+def plain_text(text: str) -> str:
+    """Ligatures (ﬁ) split and odd punctuation made plain, so text matches and models copy it cleanly."""
+    return unicodedata.normalize("NFKC", text).translate(_PLAIN_TEXT)
+
+
+def _is_heading(line: str) -> bool:
+    words = line.rstrip(":").strip()
+    if not words or len(words) > 40 or any(ch.isdigit() for ch in words):
+        return False
+    letters = [c for c in words if c.isalpha()]
+    return words.lower() in _HEADING_WORDS or (len(letters) >= 4 and all(c.isupper() for c in letters) and len(words.split()) <= 4)
+
+
+def _marker(line: str) -> bool:
+    return line[:1] in _BULLET_MARKERS and (len(line) == 1 or line[1:2] == " " or line[:1] in "•·∗▪●○■◦‣⁃")
+
+
+def _continues(prev: str, line: str) -> bool:
+    """A wrapped line: starts lowercase, or the previous line clearly didn't end."""
+    return line[:1].islower() or prev.rstrip().endswith((",", "(", "/", "&", "+", "->", "→", " and", " or", " of", " to", " the", " with", " for"))
+
+
 def _plain_document(text: str) -> dict:
-    """Fallback without an LLM: first line is the name, every other line is a bullet."""
-    lines = [l.strip() for l in text.splitlines() if l.strip()]
-    name = lines[0] if lines else ""
-    return {"name": name, "headline": "", "contact": "",
-            "sections": [{"title": "Resume", "kind": "entries", "text": "",
-                          "entries": [{"title": "", "subtitle": "", "dates": "", "bullets": lines[1:]}]}]}
+    """Without the AI: headings in capitals, a date at the end of a line starts an entry, bullet
+    markers start bullets and wrapped lines are joined back up."""
+    raw = [l.strip() for l in text.splitlines() if l.strip()]
+    if not raw:
+        return {"name": "", "headline": "", "contact": "", "sections": []}
+    name, rest = raw[0], raw[1:]
+    contact = ""
+    if rest and ("@" in rest[0] or "|" in rest[0] or re.search(r"\+?\d[\d\s-]{7,}", rest[0])):
+        contact, rest = rest[0], rest[1:]
+    headline = ""
+    if rest and not _is_heading(rest[0]) and not _marker(rest[0]) and len(rest[0]) < 80 and rest[1:2] and _is_heading(rest[1]):
+        headline, rest = rest[0], rest[1:]
+
+    sections: list[dict] = []
+    section = entry = None
+    last_kind = None  # what the previous line was: "header", "subtitle", "bullet"
+
+    def new_entry(title="", subtitle="", dates=""):
+        nonlocal entry
+        entry = {"title": title, "subtitle": subtitle, "dates": dates, "bullets": []}
+        section["entries"].append(entry)
+
+    for i, line in enumerate(rest):
+        nxt = rest[i + 1] if i + 1 < len(rest) else ""
+        if _is_heading(line):
+            section = {"title": line.rstrip(":").strip().title() if line.isupper() else line.rstrip(":"), "kind": "entries", "text": "", "entries": []}
+            sections.append(section)
+            entry, last_kind = None, None
+            continue
+        if section is None:
+            section = {"title": "Summary", "kind": "entries", "text": "", "entries": []}
+            sections.append(section)
+        if _marker(line):
+            if entry is None:
+                new_entry()
+            entry["bullets"].append(line.lstrip(_BULLET_MARKERS).strip())
+            last_kind = "bullet"
+            continue
+        if last_kind == "bullet" and entry["bullets"] and _continues(entry["bullets"][-1], line):
+            entry["bullets"][-1] += " " + line
+            continue
+        date = _DATE_RANGE.search(line)
+        if date and len(line) - len(date.group(1)) > 2:
+            new_entry(title=line[: date.start()].strip(" ,|-"), dates=date.group(1).strip())
+            last_kind = "header"
+            continue
+        if last_kind == "header" and entry is not None and not entry["subtitle"]:
+            entry["subtitle"] = line
+            last_kind = "subtitle"
+            continue
+        # Plain line: a skills-style line, unless the previous one wrapped into it
+        if entry is not None and entry["bullets"] and last_kind == "line" and _continues(entry["bullets"][-1], line):
+            entry["bullets"][-1] += " " + line
+            continue
+        if _marker(nxt) and (entry is None or entry["bullets"]):
+            # A plain line followed by bullets is the title of the next item, e.g. "AIRES | React, FastAPI"
+            new_entry(title=line)
+            last_kind = "header"
+            continue
+        if entry is None:
+            new_entry()
+        entry["bullets"].append(line)
+        last_kind = "line"
+
+    for sec in sections:
+        for e in sec["entries"]:
+            e["bullets"] = [b for b in e["bullets"] if b]
+    return {"name": name, "headline": headline, "contact": contact, "sections": sections}
+
+
+def _coverage(source: str, doc: dict) -> float:
+    """Share of the resume's words that made it into the structured document."""
+    def words(t):
+        return re.findall(r"[a-z0-9]+", t.lower())
+    parts = [doc.get("name", ""), doc.get("headline", ""), doc.get("contact", "")]
+    for sec in doc.get("sections", []):
+        parts += [sec.get("title", ""), sec.get("text", "")]
+        for e in sec.get("entries", []):
+            parts += [e.get("title", ""), e.get("subtitle", ""), e.get("dates", "")] + list(e.get("bullets", []))
+    have = Counter(words(" ".join(parts)))
+    need = Counter(words(source))
+    total = sum(need.values())
+    return sum(min(n, have[w]) for w, n in need.items()) / total if total else 1.0
 
 
 def structure(text: str) -> dict:
-    """Split the resume into editable sections, keeping its wording exactly."""
+    """Split the resume into editable sections, keeping its wording exactly.
+
+    The AI does it best; its answer is only used if it kept (nearly) every word, otherwise the
+    rule-based split is used. Result has "fallback": True when the AI wasn't used, so it can be
+    retried later."""
+    text = plain_text(text)
+    fallback = {**_plain_document(text), "fallback": True}
     if not llm_configured():
-        return _plain_document(text)
+        return fallback
     system = (
         "You convert resume text into structured JSON for a resume editor. Copy the wording exactly: "
-        "do not rewrite, fix, shorten, merge or drop anything. Keep the original section order."
+        "do not rewrite, fix, shorten, merge or drop anything. Include every section through to the end "
+        "of the resume, in the original order."
     )
     user = (
         f"{_resume_block(text)}\n\n"
@@ -200,16 +328,20 @@ def structure(text: str) -> dict:
         '"sections": [{"title": section heading, "kind": "text" for a paragraph section like a summary, '
         'otherwise "entries", "text": the paragraph for kind text else "", '
         '"entries": [{"title": job title, degree or project name, "subtitle": company, school or place, '
-        '"dates": date range or "", "bullets": [each bullet or line, verbatim]}]}]}. '
+        '"dates": date range or "", "bullets": [each bullet, verbatim; join a bullet that wraps onto '
+        'several lines back into one]}]}]}. '
         'A skills section is kind "entries" with one entry whose bullets are its lines, '
         'keeping a label like "Skills:" off the bullet text.'
     )
-    try:
-        out = _validated(DocumentOut, complete_json(system, user)).model_dump()
-    except LLMError:
-        return _plain_document(text)
-    if not out["sections"]:
-        return _plain_document(text)
+    for _ in range(2):
+        try:
+            out = _validated(DocumentOut, complete_json(system, user, temperature=0.1)).model_dump()
+        except LLMError:
+            continue
+        if out["sections"] and _coverage(text, out) >= 0.9:
+            break
+    else:
+        return fallback
     for section in out["sections"]:
         for entry in section["entries"]:
             if entry["title"].strip().lower().rstrip(":") == section["title"].strip().lower().rstrip(":"):

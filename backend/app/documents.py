@@ -14,6 +14,7 @@ Document shape:
 import copy
 import io
 import re
+import unicodedata
 from difflib import SequenceMatcher
 from html import escape
 from pathlib import Path
@@ -30,6 +31,7 @@ from reportlab.platypus import HRFlowable, KeepTogether, ListFlowable, ListItem,
 
 
 def _norm(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text)  # "ﬁlters" and "filters" are the same line
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", text.lower())).strip()
 
 

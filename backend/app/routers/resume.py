@@ -1,4 +1,6 @@
+import json
 from typing import Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from pydantic import BaseModel
@@ -9,11 +11,12 @@ from .. import prompts
 from ..auth import Viewer, can_access, get_viewer, require_user
 from ..config import get_settings
 from ..db import get_db
-from ..documents import merge_edited_lines, render_pdf, sync_rewrites
+from ..documents import accepted_rewrites, merge_edited_lines, render_pdf, sync_rewrites
 from ..llm import LLMError
 from ..models import Improvement, Resume, ResumeDocument, Roast
 from ..parsing import UnreadableResume, extract_text
-from ..storage import save_file
+from ..original_edit import apply_to_original
+from ..storage import load_file, save_file
 
 router = APIRouter(prefix="/api")
 
@@ -132,12 +135,33 @@ def current_document(improvement: Improvement, resume: Resume, db: Session) -> R
     if not record:
         record = ResumeDocument(improvement_id=improvement.id, base=prompts.structure(resume.text))
         db.add(record)
+    elif _needs_rebuild(record):
+        rebuilt = prompts.structure(resume.text)
+        if rebuilt.get("fallback"):
+            rebuilt["tries"] = record.base.get("tries", 1) + 1
+        record.base = rebuilt
+        record.document = None  # nothing to keep: an old broken layout, or one nobody has edited
     doc = record.document or record.base
     synced = sync_rewrites(doc, improvement.result.get("items", []), improvement.decisions or {})
     if synced != doc:
         record.document = synced
     db.commit()
     return record
+
+
+def _is_old_fallback(doc: dict | None) -> bool:
+    """Layouts saved before the rule-based split: everything as bullets under one "Resume" heading."""
+    sections = (doc or {}).get("sections", [])
+    return len(sections) == 1 and sections[0].get("title") == "Resume" and len(sections[0].get("entries", [])) == 1 \
+        and not sections[0]["entries"][0].get("title")
+
+
+def _needs_rebuild(record: ResumeDocument) -> bool:
+    if _is_old_fallback(record.base):
+        return True
+    # A rule-based layout nobody has edited yet: give the AI another go (it may have been rate limited)
+    edited = bool((record.document or {}).get("edited"))
+    return bool(record.base.get("fallback")) and not edited and record.base.get("tries", 1) < 3
 
 
 def document_response(record: ResumeDocument, improvement: Improvement) -> dict:
@@ -166,6 +190,7 @@ def save_document(improvement_id: str, body: DocumentBody, db: Session = Depends
         raise HTTPException(422, "That document isn't in the expected shape.") from e
     # Keep the bookkeeping that tracks which text came from which rewrite
     clean.update(merge_edited_lines(record.document or record.base, body.document))
+    clean["edited"] = True  # the user's own changes: never rebuild over them
     record.document = clean
     db.commit()
     return {"ok": True}
@@ -190,3 +215,44 @@ def download_pdf(improvement_id: str, db: Session = Depends(get_db), viewer: Vie
     safe = "".join(c if c.isalnum() or c in "-_ " else "_" for c in stem).strip() or "resume"
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{safe} (improved).pdf"'})
+
+
+_ORIGINAL_TYPES = {
+    "pdf": "application/pdf",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+
+
+@router.get("/improvements/{improvement_id}/original")
+def download_original(improvement_id: str, db: Session = Depends(get_db), viewer: Viewer = Depends(require_user)):
+    """The uploaded file itself with the accepted rewrites written in, keeping its design.
+
+    Uses each rewrite's text as edited in the editor. X-Skipped-Lines lists original lines that
+    couldn't be replaced in place (usually because the rewrite is too long to fit)."""
+    improvement, resume = owned_improvement(improvement_id, db, viewer)
+    ext = resume.filename.rsplit(".", 1)[-1].lower()
+    if ext not in _ORIGINAL_TYPES:
+        raise HTTPException(400, "Only PDF and DOCX files can be edited in their original layout. Use Download PDF instead.")
+    doc = current_document(improvement, resume, db)
+    applied = (doc.document or doc.base).get("applied") or {}
+    rewrites = [
+        (before, (applied.get(rid) or {}).get("text") or after)
+        for rid, (before, after) in accepted_rewrites(improvement.result.get("items", []), improvement.decisions or {}).items()
+    ]
+    if not rewrites:
+        raise HTTPException(400, "Accept at least one rewrite first.")
+    try:
+        data = load_file(resume.storage_key)
+    except Exception as e:
+        raise HTTPException(404, "The original file isn't available any more. Upload it again.") from e
+    try:
+        result = apply_to_original(resume.filename, data, rewrites)
+    except Exception as e:
+        raise HTTPException(422, "Couldn't edit this file in place. Use Download PDF instead.") from e
+    stem = resume.filename.rsplit(".", 1)[0]
+    safe = "".join(c if c.isalnum() or c in "-_ " else "_" for c in stem).strip() or "resume"
+    return Response(result.data, media_type=_ORIGINAL_TYPES[ext], headers={
+        "Content-Disposition": f'attachment; filename="{safe} (improved).{ext}"',
+        "X-Applied-Count": str(len(result.applied)),
+        "X-Skipped-Lines": quote(json.dumps([s[:90] for s in result.skipped])),
+    })

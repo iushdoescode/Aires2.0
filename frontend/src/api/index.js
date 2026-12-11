@@ -201,8 +201,7 @@ export async function resetDocument(improvementId) {
   return request(`/api/improvements/${improvementId}/document/reset`, { method: 'POST' })
 }
 
-export async function downloadPdf(improvementId, fallbackName) {
-  const res = await send(`/api/improvements/${improvementId}/pdf`)
+async function saveResponse(res, fallbackName) {
   const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || fallbackName
   const url = URL.createObjectURL(await res.blob())
   const a = document.createElement('a')
@@ -210,6 +209,21 @@ export async function downloadPdf(improvementId, fallbackName) {
   a.download = name
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export async function downloadPdf(improvementId, fallbackName) {
+  await saveResponse(await send(`/api/improvements/${improvementId}/pdf`), fallbackName)
+}
+
+// The uploaded PDF/DOCX itself with the accepted rewrites written in. Returns the original
+// lines that couldn't be replaced in place (usually rewrites too long to fit).
+export async function downloadOriginal(improvementId, fallbackName) {
+  const res = await send(`/api/improvements/${improvementId}/original`)
+  let skipped = []
+  try { skipped = JSON.parse(decodeURIComponent(res.headers.get('X-Skipped-Lines') || '[]')) } catch { /* header missing */ }
+  const applied = Number(res.headers.get('X-Applied-Count') || 0)
+  await saveResponse(res, fallbackName)
+  return { applied, skipped }
 }
 
 export async function listResumes() {

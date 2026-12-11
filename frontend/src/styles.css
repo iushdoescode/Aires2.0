@@ -416,3 +416,5 @@ button, input, textarea { font: inherit; color: inherit; }
 
 /* Error boundary */
 .crash-card { max-width: 520px; margin: 80px auto; display: grid; gap: 14px; }
+
+.hint.warn { color: #9a5b00; }

@@ -29,7 +29,7 @@ def _parse_json(text: str) -> dict | list:
         raise LLMError(f"Model returned invalid JSON: {e}") from e
 
 
-def _groq(system: str, user: str) -> str:
+def _groq(system: str, user: str, temperature: float = 0.7) -> str:
     s = get_settings()
     res = httpx.post(
         f"{s.groq_base_url}/chat/completions",
@@ -38,7 +38,7 @@ def _groq(system: str, user: str) -> str:
             "model": s.groq_model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "response_format": {"type": "json_object"},
-            "temperature": 0.7,
+            "temperature": temperature,
         },
         timeout=60,
     )
@@ -77,8 +77,8 @@ def _anthropic(system: str, user: str) -> str:
     return "".join(b.text for b in response.content if b.type == "text")
 
 
-def complete_json(system: str, user: str) -> dict | list:
+def complete_json(system: str, user: str, temperature: float = 0.7) -> dict | list:
     s = get_settings()
     system = system + "\n\nRespond with a single JSON object only. No markdown, no commentary."
-    raw = _anthropic(system, user) if s.llm_provider == "anthropic" else _groq(system, user)
+    raw = _anthropic(system, user) if s.llm_provider == "anthropic" else _groq(system, user, temperature)
     return _parse_json(raw)

@@ -3,7 +3,7 @@ import { motion } from 'framer-motion'
 import { Link } from 'react-router-dom'
 import { Loading, Page, TopBar } from '../components/Layout'
 import { useApp } from '../context/AppContext'
-import { downloadPdf, getDocument, improveResume, resetDocument, saveDocument, usingBackend } from '../api'
+import { downloadOriginal, downloadPdf, getDocument, improveResume, resetDocument, saveDocument, usingBackend } from '../api'
 
 // A textarea that looks like plain text and grows with its content
 function Field({ value, onChange, className = '', placeholder, highlight }) {
@@ -50,6 +50,7 @@ export default function ResumeEditor() {
   const [error, setError] = useState('')
   const [saveState, setSaveState] = useState('saved') // saved | saving | unsaved | failed
   const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState(null) // result of the original-layout download
   const dirty = useRef(false)
 
   useEffect(() => {
@@ -128,6 +129,29 @@ export default function ResumeEditor() {
     }
   }
 
+  const ext = resume.name.split('.').pop().toLowerCase()
+  const canKeepLayout = ext === 'pdf' || ext === 'docx'
+
+  async function downloadInLayout() {
+    setBusy(true)
+    setError('')
+    setNotice(null)
+    try {
+      if (dirty.current) {
+        await saveDocument(improvementId, doc)
+        dirty.current = false
+        setSaveState('saved')
+      }
+      const result = await downloadOriginal(improvementId, `${resume.name.replace(/\.[^.]+$/, '')} (improved).${ext}`)
+      setNotice(result)
+      addHistory({ type: 'Improve', summary: `Downloaded the improved resume in its original layout (${result.applied} rewrites)` })
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function reset() {
     if (!window.confirm('Undo all your edits on this page? Accepted rewrites stay in.')) return
     setBusy(true)
@@ -167,9 +191,34 @@ export default function ResumeEditor() {
             <div className="editor-actions">
               <Link className="btn" to="/improve">Back to rewrites</Link>
               <button className="btn" onClick={reset} disabled={busy}>Undo my edits</button>
-              <button className="btn purple" onClick={download} disabled={busy}>{busy ? 'Working…' : 'Download PDF'}</button>
+              <button className={`btn${canKeepLayout ? '' : ' purple'}`} onClick={download} disabled={busy}
+                title="A clean, simple PDF of this page, with all your edits">
+                {canKeepLayout ? 'Download simple PDF' : busy ? 'Working…' : 'Download PDF'}
+              </button>
+              {canKeepLayout && (
+                <button className="btn purple" onClick={downloadInLayout} disabled={busy}
+                  title="Your own file with the accepted rewrites written in. Your design stays the same.">
+                  {busy ? 'Working…' : `Download in original layout (.${ext})`}
+                </button>
+              )}
             </div>
           </div>
+
+          {canKeepLayout && !notice && (
+            <p className="hint">
+              <b>Original layout</b> keeps your own design and writes in your accepted rewrites (with your edits to those lines).
+              Other changes on this page only go into the simple PDF.
+            </p>
+          )}
+          {notice && (
+            <p className={`hint${notice.skipped.length ? ' warn' : ''}`}>
+              Wrote {notice.applied} {notice.applied === 1 ? 'rewrite' : 'rewrites'} into your original file.
+              {notice.skipped.length > 0 && (
+                <> {notice.skipped.length === 1 ? 'This line was' : 'These lines were'} left as {notice.skipped.length === 1 ? 'it was' : 'they were'}, since the rewrite didn’t fit in the space (try shortening it):{' '}
+                  {notice.skipped.map((s) => `“${s}”`).join(', ')}</>
+              )}
+            </p>
+          )}
 
           {unmatched.length > 0 && (
             <p className="hint">

@@ -49,6 +49,25 @@ cd backend
 
 
 
+## Downloading the improved resume
+
+Two downloads in the editor (`/improve/edit`):
+
+- **Original layout** (`GET /api/improvements/{id}/original`): the uploaded PDF or DOCX itself with the
+  accepted rewrites written in, so the design stays exactly the same. For PDFs (`backend/app/original_edit.py`,
+  PyMuPDF) each original line is found on the page, only its text is removed, and the rewrite is drawn in the
+  same place, size and colour, using the file's own font when it has every character (and a real space),
+  otherwise the closest standard font. A rewrite must fit in the lines the original used (the font may shrink
+  slightly); if it doesn't, the original line is kept and listed in `X-Skipped-Lines`. DOCX keeps each
+  paragraph's formatting. Legacy `.doc` files and scanned PDFs aren't supported.
+- **Simple PDF** (`GET /api/improvements/{id}/pdf`): a clean one-column PDF of the editor page, with every edit.
+
+The editor's sections come from the AI, checked to keep at least 90% of the resume's words; otherwise a
+rule-based split (capitalised headings, a trailing date starts an entry, bullet markers, wrapped lines joined).
+
+PyMuPDF is licensed under the AGPL-3.0: fine for this open-source project, but a closed-source product would
+need Artifex's commercial licence.
+
 ## Authentication
 
 Built from scratch in FastAPI (`backend/app/routers/auth.py`, `security.py`, `auth.py`):
