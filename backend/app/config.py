@@ -39,6 +39,12 @@ class Settings(BaseSettings):
     agent_stt: str = "deepgram/nova-3"
     agent_tts: str = "cartesia/sonic-3"
 
+    # Embeddings for interview-prep retrieval (dash.voyageai.com). Without a key a local hashed
+    # word vector stands in, so the feature still runs end to end in development and tests.
+    voyage_api_key: str = ""
+    voyage_model: str = "voyage-4-lite"
+    embedding_dimension: int = 512
+
     cors_origins: str = "http://localhost:5173"
     max_upload_bytes: int = 5 * 1024 * 1024
 

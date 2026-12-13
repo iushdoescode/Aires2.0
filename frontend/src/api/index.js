@@ -229,3 +229,34 @@ export async function downloadOriginal(improvementId, fallbackName) {
 export async function listResumes() {
   return request('/api/resumes')
 }
+
+// ---------- Interview prep ----------
+
+function needBackend() {
+  if (!USE_BACKEND) throw new Error('Interview prep needs the backend. Start it and set VITE_API_URL.')
+}
+
+// -> { id, status, step, progress, estimateMinutes }
+export async function createPrep({ resumeId, role, jobTexts, jobUrls, days, hoursPerDay }) {
+  needBackend()
+  return request('/api/prep', { method: 'POST', json: { resumeId, role, jobTexts, jobUrls, days, hoursPerDay } })
+}
+
+export async function listPreps() {
+  needBackend()
+  return request('/api/prep')
+}
+
+// -> { id, role, status, step, progress, error, result }
+export async function getPrep(id) {
+  needBackend()
+  return request(`/api/prep/${id}`)
+}
+
+export const retryPrep = (id) => request(`/api/prep/${id}/retry`, { method: 'POST' })
+export const deletePrep = (id) => request(`/api/prep/${id}`, { method: 'DELETE' })
+
+// kind: 'study-plan' | 'questions'
+export async function downloadPrepPdf(id, kind, fallbackName) {
+  await saveResponse(await send(`/api/prep/${id}/${kind}.pdf`), fallbackName)
+}

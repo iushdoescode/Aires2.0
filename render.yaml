@@ -31,6 +31,11 @@ services:
         sync: false
       - key: GROQ_MODEL
         value: openai/gpt-oss-120b
+      # Embeddings for interview-prep retrieval (dash.voyageai.com)
+      - key: VOYAGE_API_KEY
+        sync: false
+      - key: VOYAGE_MODEL
+        value: voyage-4-lite
       - key: LIVEKIT_URL
         sync: false
       - key: LIVEKIT_API_KEY

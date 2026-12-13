@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -129,3 +129,55 @@ class Interview(Base):
     score: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     elapsed_seconds: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class PrepPlan(Base):
+    """Interview prep for one target role: job posts + resume -> skill map, study plan, question bank."""
+
+    __tablename__ = "prep_plans"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    resume_id: Mapped[str] = mapped_column(ForeignKey("resumes.id"), index=True)
+    role: Mapped[str] = mapped_column(String(120))
+    days: Mapped[int] = mapped_column(Integer)
+    hours_per_day: Mapped[float] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(16), default="queued")  # queued | running | done | failed
+    step: Mapped[str] = mapped_column(String(160), default="")
+    progress: Mapped[int] = mapped_column(Integer, default=0)  # 0-100
+    error: Mapped[str] = mapped_column(Text, default="")
+    # {"skills": [...], "plan": {...}, "questions": [...]} once done
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class PrepSource(Base):
+    """One job post (pasted or fetched from a URL) or the resume, as used for retrieval."""
+
+    __tablename__ = "prep_sources"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    prep_id: Mapped[str] = mapped_column(ForeignKey("prep_plans.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(8))  # jd | resume
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    url: Mapped[str] = mapped_column(String(2048), default="")
+    label: Mapped[str] = mapped_column(String(200), default="")  # e.g. "Backend Engineer at Acme"
+    text: Mapped[str] = mapped_column(Text, default="")
+    error: Mapped[str] = mapped_column(String(300), default="")  # why a URL couldn't be read
+    # Requirements the LLM pulled out of this post
+    extracted: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
+class PrepChunk(Base):
+    """A retrievable passage of a source with its embedding vector."""
+
+    __tablename__ = "prep_chunks"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    prep_id: Mapped[str] = mapped_column(ForeignKey("prep_plans.id", ondelete="CASCADE"), index=True)
+    source_id: Mapped[str] = mapped_column(ForeignKey("prep_sources.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(8))  # jd | resume, copied from the source for quick filtering
+    position: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[list] = mapped_column(JSON)
