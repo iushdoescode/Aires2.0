@@ -14,6 +14,7 @@ const ACTIONS = [
   { tone: 'salmon', title: 'Roast it', text: 'Blunt, funny feedback. Every burn has a fix.', cta: 'Roast my resume', to: '/roast' },
   { tone: 'butter', title: 'Improve it', text: 'Line-by-line rewrites you accept or skip.', cta: 'Improve my resume', to: '/improve' },
   { tone: 'lavender', title: 'Interview me', text: `A spoken mock interview. Paid: ${INTERVIEW_PRICE}`, cta: 'Set up interview', to: '/interview' },
+  { tone: 'mint', title: 'Prep for a job', text: 'Study plan and question bank from real job posts.', cta: 'Start prepping', to: '/prep' },
 ]
 
 export default function Home() {
@@ -140,7 +141,7 @@ export default function Home() {
           </div>
         )}
 
-        <motion.div className="actions-grid" variants={stagger} initial="hidden" animate="show">
+        <motion.div className="actions-grid four" variants={stagger} initial="hidden" animate="show">
           {ACTIONS.map((a) => (
             <motion.div key={a.to} className={`card action-card ${a.tone}`} variants={popIn} whileHover={{ y: -4, rotate: -0.5 }}>
               <h3>{a.title}</h3>

@@ -9,6 +9,8 @@ import InterviewLive from './pages/InterviewLive'
 import Scorecard from './pages/Scorecard'
 import History from './pages/History'
 import ResumeEditor from './pages/ResumeEditor'
+import Prep from './pages/Prep'
+import PrepView from './pages/PrepView'
 import { AuthCallback, ForgotPassword, Login, ResetPassword, Signup, VerifyEmail } from './pages/Auth'
 import { RequireAuth } from './context/AuthContext'
 
@@ -31,6 +33,8 @@ export default function App() {
         <Route path="/interview" element={<RequireAuth><RequireResume><InterviewSetup /></RequireResume></RequireAuth>} />
         <Route path="/interview/live" element={<RequireAuth><RequireResume><InterviewLive /></RequireResume></RequireAuth>} />
         <Route path="/interview/scorecard" element={<RequireAuth><RequireResume><Scorecard /></RequireResume></RequireAuth>} />
+        <Route path="/prep" element={<RequireAuth><RequireResume><Prep /></RequireResume></RequireAuth>} />
+        <Route path="/prep/:id" element={<RequireAuth><PrepView /></RequireAuth>} />
         <Route path="/history" element={<RequireAuth><History /></RequireAuth>} />
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />

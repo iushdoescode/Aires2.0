@@ -418,3 +418,49 @@ button, input, textarea { font: inherit; color: inherit; }
 .crash-card { max-width: 520px; margin: 80px auto; display: grid; gap: 14px; }
 
 .hint.warn { color: #9a5b00; }
+
+/* ---------- Interview prep ---------- */
+.card.mint { background: #c4efd9; }
+.section-title { font-size: 22px; font-weight: 700; letter-spacing: -0.01em; margin: 0 0 14px; }
+.prep-draft { min-height: 120px; resize: vertical; line-height: 1.45; }
+.prep-jobs { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.prep-job { display: flex; align-items: center; gap: 12px; padding: 10px 12px; box-shadow: 3px 3px 0 var(--ink); }
+.prep-job-kind { font-family: var(--mono); font-size: 12px; background: var(--butter); border: 1.5px solid var(--ink); border-radius: 999px; padding: 2px 8px; flex: none; }
+.prep-job-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.prep-num { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; }
+.prep-num .input { width: 84px; padding: 9px 10px; }
+.prep-past { text-decoration: none; color: inherit; }
+.prep-status { font-family: var(--mono); font-size: 13px; border: 2px solid var(--ink); border-radius: 999px; padding: 3px 10px; background: var(--white); flex: none; }
+.prep-status.done { background: #c4efd9; }
+.prep-status.failed { background: var(--salmon); }
+.prep-status.running, .prep-status.queued { background: var(--butter); }
+.prep-progress { display: flex; align-items: center; gap: 22px; padding: 24px; margin-bottom: 24px; }
+.prep-tabs { margin: 4px 0 20px; }
+.skill-row { display: grid; grid-template-columns: 1.1fr 1fr 1.6fr 60px; gap: 18px; align-items: center; padding: 14px 18px; margin-bottom: 12px; box-shadow: 3px 3px 0 var(--ink); }
+.skill-demand, .skill-level { display: flex; flex-direction: column; gap: 6px; }
+.skill-hours { font-family: var(--mono); font-size: 14px; text-align: right; }
+.level-badge { align-self: flex-start; font-size: 12px; font-weight: 700; border: 1.5px solid var(--ink); border-radius: 999px; padding: 2px 10px; }
+.level-badge.l0 { background: var(--salmon); }
+.level-badge.l1 { background: var(--butter); }
+.level-badge.l2 { background: var(--lilac); }
+.level-badge.l3 { background: #c4efd9; }
+.plan-days { display: flex; flex-direction: column; gap: 14px; }
+.plan-day, .question { padding: 14px 18px; box-shadow: 3px 3px 0 var(--ink); }
+.question { margin-bottom: 12px; }
+.plan-day summary, .question summary { display: flex; align-items: baseline; gap: 12px; cursor: pointer; flex-wrap: wrap; list-style: none; }
+.plan-day summary::-webkit-details-marker, .question summary::-webkit-details-marker { display: none; }
+.plan-day-num { font-family: var(--mono); font-weight: 700; flex: none; }
+.plan-day-focus { font-weight: 700; flex: 1; min-width: 200px; }
+.q-num { font-family: var(--mono); font-weight: 700; flex: none; }
+.q-text { flex: 1; font-weight: 600; min-width: 200px; }
+.q-tags { font-family: var(--mono); font-size: 12px; color: var(--muted); text-transform: capitalize; }
+.q-source { font-size: 13px; margin: 8px 0 0; }
+.prep-url { font-size: 13px; overflow-wrap: anywhere; }
+.actions-grid.four { grid-template-columns: repeat(4, 1fr); }
+@media (min-width: 861px) and (max-width: 1100px) { .actions-grid.four { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 860px) {
+  .actions-grid.four { grid-template-columns: 1fr; }
+  .skill-row { grid-template-columns: 1fr; gap: 8px; }
+  .skill-hours { text-align: left; }
+  .prep-progress { flex-direction: column; align-items: stretch; }
+}

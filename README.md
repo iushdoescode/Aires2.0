@@ -2,7 +2,7 @@
 
 # AIRES
 
-**An AI resume coach that roasts your resume, rewrites it line by line, and runs a spoken mock interview.**
+**An AI resume coach that roasts your resume, rewrites it line by line, runs a spoken mock interview, and builds an interview-prep plan from real job posts with RAG.**
 
 [**Live demo →**](https://aires2-0.vercel.app)
 
@@ -15,6 +15,7 @@
 ![Supabase](https://img.shields.io/badge/Supabase-3FCF8E?logo=supabase&logoColor=white)
 ![LiveKit](https://img.shields.io/badge/LiveKit_Agents-FF6352?logo=webrtc&logoColor=white)
 ![Groq](https://img.shields.io/badge/Groq_LLM-F55036)
+![Voyage AI](https://img.shields.io/badge/Voyage_AI_embeddings-012A4A)
 ![Vercel](https://img.shields.io/badge/Vercel-000000?logo=vercel&logoColor=white)
 ![Render](https://img.shields.io/badge/Render-46E3B7?logo=render&logoColor=black)
 
@@ -38,13 +39,14 @@
 
 ## What it does
 
-Upload a PDF or Word resume, then pick one of three tools:
+Upload a PDF or Word resume, then pick one of four tools:
 
 | | Feature | What you get |
 |---|---|---|
 | 🔥 | **Roast** | Blunt, funny feedback at three heat levels (Mild, Spicy, Scorched). Every burn comes with a concrete fix. No account needed. |
 | ✍️ | **Improve** | Line-by-line rewrites with stronger verbs and measurable impact. Accept, skip or edit each one, polish the result in a page editor, then download it, **with your original PDF/DOCX design kept intact**. |
 | 🎙️ | **Interview** | A real-time voice interview with an AI interviewer. It asks questions built from your resume, follows up on your answers, and gives you a scorecard at the end. |
+| 📚 | **Prep for a job** | Paste job descriptions or links for the role you want. A RAG pipeline builds a **skill map** (what employers ask for vs. what your resume shows), a **day-by-day study plan** for your timeframe, and a **question bank** that cites the job-post and resume lines behind each question. Both download as PDFs. |
 
 Plus: email/password and Google sign-in, per-account history, and a playful animated UI with pixel-art mascots.
 
@@ -62,6 +64,8 @@ Plus: email/password and Google sign-in, per-account history, and a playful anim
 | | ReportLab | Generate the clean "simple PDF" export |
 | **AI** | Groq (`openai/gpt-oss-120b`), JSON mode | Roasts, rewrites, interview questions, scoring, resume structuring |
 | | Anthropic Claude (optional provider) | Drop-in alternative LLM |
+| **RAG** | Voyage AI embeddings (`voyage-4-lite`, 512-d) | Semantic retrieval over job posts and the resume for interview prep |
+| | Cosine search in Python over vectors stored in Postgres | A prep has a few hundred passages, so no vector database is needed |
 | **Voice** | LiveKit Agents 1.9 + LiveKit Cloud | Hosts the interviewer agent and the real-time audio room |
 | | Deepgram Nova-3 (STT), Cartesia Sonic-3 (TTS), Silero (VAD) | Speech in, speech out, turn detection |
 | **Auth** | Argon2id, PyJWT, Google OAuth 2.0 (PKCE) | Built from scratch, no auth vendor |
@@ -78,6 +82,8 @@ flowchart LR
     A --> DB[(Supabase<br/>Postgres)]
     A --> S[(Supabase<br/>Storage)]
     A --> G[Groq LLM]
+    A -->|embeddings| VO[Voyage AI]
+    A -.->|fetch job post| JP[Job post URLs]
     A -->|join token + agent dispatch| LK[LiveKit Cloud]
     U <-->|WebRTC audio| LK
     LK <--> AG[Interviewer agent<br/>agent.py]
@@ -94,6 +100,7 @@ flowchart LR
 | Database | SQLite file `backend/aires.db` | Supabase Postgres |
 | Original files | `backend/uploads/` | Supabase Storage bucket |
 | LLM | mock responses | Groq |
+| Embeddings | local hashed word vectors | Voyage AI |
 | Live interview | browser speech APIs | LiveKit Cloud + `agent.py` |
 
 ## How the main features work
@@ -120,6 +127,36 @@ The resume's extracted text goes to the LLM with a heat-specific prompt and come
 
 If LiveKit isn't configured or the room can't be joined, the interview falls back to the browser's built-in speech synthesis and recognition.
 
+### 📚 Interview prep (RAG)
+
+You give a target role, job descriptions (pasted text, or links that the API reads once), a timeframe and hours per day. Building the prep takes a few dozen LLM calls, so it runs as a background job and the page polls for progress.
+
+```mermaid
+flowchart LR
+    JD[Job posts<br/>text or URL] --> C[Chunk + embed<br/>Voyage AI]
+    R[Your resume] --> C
+    C --> IX[(Passages + vectors)]
+    JD --> X[Extract requirements<br/>Groq, per post]
+    X --> SM[Skill map<br/>synonyms merged, demand counted]
+    SM -->|retrieve resume passages per skill| COV[Coverage rating<br/>0-3 per skill]
+    IX --> COV
+    COV --> P[Priority = demand x gap]
+    P --> PLAN[Study plan<br/>hours split by priority]
+    IX -->|job-post passages per topic| PLAN
+    IX -->|job-post + resume passages per topic| QB[Question bank<br/>with citations]
+    PLAN --> PDF1[Study plan PDF]
+    QB --> PDF2[Question bank PDF]
+```
+
+1. **Read.** Each link is fetched once (public http(s) addresses only, re-checked on every redirect, size-capped). schema.org `JobPosting` data is used when the page has it, which also covers pages that render with JavaScript. LinkedIn and Indeed block automated reading, so their text is pasted instead.
+2. **Index.** Posts and resume are split into ~700-character passages on line boundaries and embedded with Voyage (`input_type: document`; queries use `query`).
+3. **Skill map.** Groq extracts each post's skills (required vs. nice-to-have, with a quote), merges synonyms across posts (k8s = Kubernetes), and counts how many posts ask for each.
+4. **Coverage.** For every skill, the closest resume passages are retrieved and Groq rates the evidence from 0 (none) to 3 (strong, with results). Priority = demand x gap, so in-demand skills the resume barely shows get the most hours.
+5. **Study plan.** Hours are split by priority (strong skills still get revision time) and laid out day by day, with a review day at the end. A few days at a time, Groq writes goals, tasks with minutes, named resources and a checkpoint, grounded in the job-post passages retrieved for those topics.
+6. **Question bank.** For each in-demand technology, job-post and resume passages are retrieved and Groq writes concept, practical, scenario and resume questions, each with "why they ask", what a strong answer covers, and the passages it cites. A final section covers resume deep-dives, behavioural and system design.
+
+Without a Voyage key, a local hashed word vector stands in (keyword matching only), so the feature still runs in development and tests.
+
 ### 🔐 Authentication (built from scratch)
 
 - **Email + password:** Argon2id hashes, constant-time checks (unknown emails are checked against a dummy hash), and rate limiting of 5 failed logins per email and per IP per 15 minutes.
@@ -135,7 +172,7 @@ AIRES2.0/
 ├── frontend/                   React + Vite app (deployed to Vercel)
 │   ├── src/
 │   │   ├── pages/              Home, Roast, Improve, ResumeEditor, InterviewSetup,
-│   │   │                       InterviewLive, Scorecard, History, Auth
+│   │   │                       InterviewLive, Scorecard, Prep, PrepView, History, Auth
 │   │   ├── components/         Layout, ErrorBoundary, PixelMascot, Roamer, AnimatedNumber
 │   │   ├── context/            AppContext (resume state), AuthContext (session)
 │   │   ├── hooks/              useLiveKitInterview
@@ -144,9 +181,13 @@ AIRES2.0/
 ├── backend/
 │   ├── app/                    FastAPI API (deployed to Render)
 │   │   ├── main.py             App setup, CORS, health check
-│   │   ├── routers/            auth, resume, interview, history
+│   │   ├── routers/            auth, resume, interview, prep, history
 │   │   ├── llm.py, prompts.py  LLM client and all prompts
 │   │   ├── original_edit.py    In-place PDF/DOCX editing
+│   │   ├── prep.py             Interview-prep RAG pipeline
+│   │   ├── embeddings.py       Voyage client (+ local stand-in)
+│   │   ├── jd_fetch.py         Safe job-post fetching
+│   │   ├── prep_pdf.py         Study plan and question bank PDFs
 │   │   ├── documents.py        Editor document model and simple-PDF export
 │   │   ├── parsing.py          Resume text extraction
 │   │   ├── security.py, auth.py  Passwords, JWTs, tokens, access rules
@@ -201,6 +242,7 @@ Everything lives in `backend/.env`; see `backend/.env.example` for the full list
 | `DATABASE_URL` | Postgres (leave empty for SQLite) |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `SUPABASE_BUCKET` | Storing original files in Supabase Storage |
 | `GROQ_API_KEY` | Real AI output (otherwise mock replies) |
+| `VOYAGE_API_KEY`, `VOYAGE_MODEL` | Embeddings for interview-prep retrieval (otherwise local stand-in) |
 | `LLM_PROVIDER`, `ANTHROPIC_API_KEY` | Switching the LLM to Claude (`LLM_PROVIDER=anthropic`) |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Voice interviews |
 | `AGENT_STT`, `AGENT_TTS` | Interviewer speech models (default `deepgram/nova-3`, `cartesia/sonic-3`) |
@@ -224,7 +266,7 @@ cd backend
 .venv/Scripts/python.exe -m pytest tests
 ```
 
-32 tests cover sign-up, login, rate limits, refresh-token rotation and reuse detection, email verification, password reset, access rules, the health check, config handling, damaged uploads, the rule-based resume parser, and in-place PDF/DOCX editing end to end.
+49 tests cover sign-up, login, rate limits, refresh-token rotation and reuse detection, email verification, password reset, access rules, the health check, config handling, damaged uploads, the rule-based resume parser, in-place PDF/DOCX editing, and the interview-prep pipeline (chunking, scheduling, the URL guard, Voyage batching and retries, citations, and the endpoints and PDFs end to end).
 
 ## Deploy
 
@@ -292,6 +334,11 @@ lk agent create --secrets-file agent.secrets
 | POST | `/resume/{id}/interview` | `{role, minutes, difficulty}` → questions |
 | POST | `/interviews/{id}/token` | LiveKit join token with agent dispatch |
 | POST | `/interviews/{id}/score` | Grades the transcript and saves the scorecard |
+| POST | `/prep` | `{resumeId, role, jobTexts, jobUrls, days, hoursPerDay}`; starts building in the background |
+| GET | `/prep`, `/prep/{id}` | Your preps; one prep with progress, and the result once done |
+| POST | `/prep/{id}/retry` | Rebuild a failed prep |
+| DELETE | `/prep/{id}` | Delete a prep |
+| GET | `/prep/{id}/study-plan.pdf`, `/prep/{id}/questions.pdf` | The two PDFs |
 | GET, DELETE | `/history` | Your past runs |
 
 </details>
