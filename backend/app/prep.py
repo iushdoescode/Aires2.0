@@ -12,6 +12,7 @@ Pipeline (runs in the background, progress saved on the PrepPlan row):
 6. Question bank: per skill, retrieve job-post and resume passages and generate questions that
    cite them; plus a section on the resume itself.
 """
+import logging
 import math
 import re
 import time
@@ -30,6 +31,8 @@ from .llm import LLMError, complete_json, llm_configured
 from .models import PrepChunk, PrepPlan, PrepSource, Resume
 from .prompts import plain_text
 
+log = logging.getLogger("aires.prep")
+
 MAX_JOBS = 12
 MIN_JD_CHARS = 200
 JD_CHARS_FOR_LLM = 12000
@@ -39,6 +42,9 @@ MAX_QUESTION_TOPICS = 10
 STALE_AFTER = timedelta(minutes=20)
 LLM_BACKOFF = (5, 15, 30, 45)
 JSON_RETRIES = 4
+# Groq's free tier allows 8,000 tokens per minute and rejects any single request above it (HTTP 413).
+# ~4 characters per token: keep each prompt's passages to ~3,500 tokens, leaving room for the reply.
+PROMPT_CHAR_BUDGET = 14000
 PLAN_BATCH_DAYS = 3  # shorter JSON per call = fewer malformed replies
 
 
@@ -66,9 +72,13 @@ def _ask(system: str, user: str, temperature: float = 0.3, key: str = "") -> dic
             if ("json_validate_failed" in str(e) or "invalid JSON" in str(e) or "JSON object" in str(e)) and bad_json < JSON_RETRIES:
                 bad_json += 1
                 continue
+            log.warning("LLM call failed: %s", str(e)[:500])
+            if " 413" in str(e):  # one request over the per-minute token allowance: retrying can't help
+                raise PrepFailed("A request was too large for the AI service's free tier. Try fewer or shorter job posts.") from e
             wait = next(waits, None)
             if wait is None:
-                raise PrepFailed(f"The AI service kept failing ({str(e)[:160]}). Try again in a few minutes.") from e
+                # Raw provider errors can include account details: keep them in the log, not on screen
+                raise PrepFailed("The AI service is busy or rate-limited right now. Try again in a few minutes.") from e
             time.sleep(wait)
 
 
@@ -230,7 +240,8 @@ Merge only true synonyms or spelling variants (k8s = Kubernetes, JS = JavaScript
 "REST" = "REST APIs"). Never merge different technologies (React and Vue stay separate). Every input name appears in exactly one group."""
 
 COVERAGE_SYSTEM = """You compare a candidate's resume with skills a target role needs.
-For each skill you get the resume passages that matched it best (they may be unrelated).
+You get the resume passages ([R1]...) once, then each skill with the labels of the passages that matched it best
+(they may be unrelated).
 Return JSON: {"skills": [{"name": "skill exactly as given", "level": 0-3, "note": "one short sentence"}]}
 Levels: 0 = no evidence, 1 = only listed or mentioned, 2 = used in a job or project, 3 = strong evidence with depth or measurable results.
 Judge only from the passages. The note names the evidence (e.g. "Built a RAG pipeline at X") or says what's missing."""
@@ -333,9 +344,7 @@ def run_prep(prep_id: str) -> None:
             prep.status, prep.error = "failed", str(e)
             db.commit()
         except Exception:  # noqa: BLE001 - never leave a prep stuck as "running"
-            import logging
-
-            logging.getLogger("aires.prep").exception("prep %s failed", prep_id)
+            log.exception("prep %s failed", prep_id)
             db.rollback()
             prep.status, prep.error = "failed", "Something went wrong while building your prep. Try again."
             db.commit()
@@ -493,18 +502,25 @@ def _rate_coverage(skills: list[dict], index: Index) -> None:
         per_skill[s["name"]] = hits
         s["resumeEvidence"] = [c.text[:200] for c, score in hits[:2]]
     if llm_configured():
-        blocks = []
-        for s in skills:
-            passages = "\n".join(f"  [R{i}] {c.text}" for i, (c, _) in enumerate(per_skill[s["name"]], 1))
-            blocks.append(f"Skill: {s['name']}\n{passages or '  (no resume passages)'}")
-        raw = _ask(COVERAGE_SYSTEM, "\n\n".join(blocks), key="skills")
         rated = {}
-        for item in raw.get("skills", []):
-            try:
-                c = Coverage.model_validate(item)
-                rated[c.name.strip().lower()] = c
-            except ValidationError:
-                continue
+        # Each resume passage is sent once and skills point to it by label, in batches small enough
+        # for Groq's free tier (8,000 tokens per minute, and one request can't exceed that)
+        for batch in _coverage_batches(skills, per_skill):
+            labels, passages = {}, []
+            for s in batch:
+                for c, _ in per_skill[s["name"]]:
+                    if c.id not in labels:
+                        labels[c.id] = f"R{len(labels) + 1}"
+                        passages.append(f"[{labels[c.id]}] {c.text}")
+            lines = [f"- {s['name']}: " + (", ".join(labels[c.id] for c, _ in per_skill[s["name"]]) or "(no passages)") for s in batch]
+            user = "Resume passages:\n" + "\n\n".join(passages) + "\n\nSkills and their best-matching passages:\n" + "\n".join(lines)
+            raw = _ask(COVERAGE_SYSTEM, user, key="skills")
+            for item in raw.get("skills", []):
+                try:
+                    c = Coverage.model_validate(item)
+                    rated[c.name.strip().lower()] = c
+                except ValidationError:
+                    continue
         for s in skills:
             c = rated.get(s["name"].lower())
             s["level"], s["note"] = (c.level, c.note) if c else (0, "")
@@ -513,6 +529,23 @@ def _rate_coverage(skills: list[dict], index: Index) -> None:
             names = [s["name"], *s["aliases"]]
             found = any(re.search(rf"(?<![a-z0-9]){re.escape(n.lower())}(?![a-z0-9])", c.text.lower()) for c, _ in per_skill[s["name"]] for n in names)
             s["level"], s["note"] = (2, "Mentioned in your resume.") if found else (0, "Not found in your resume.")
+
+
+def _coverage_batches(skills: list[dict], per_skill: dict) -> list[list[dict]]:
+    """Group skills so the distinct resume passages in each request stay under PROMPT_CHAR_BUDGET."""
+    batches, current, chunks = [], [], {}
+    for s in skills:
+        mine = {c.id: c for c, _ in per_skill[s["name"]]}
+        added = sum(len(c.text) for cid, c in mine.items() if cid not in chunks)
+        used = sum(len(c.text) for c in chunks.values())
+        if current and (used + added > PROMPT_CHAR_BUDGET or len(current) >= 15):
+            batches.append(current)
+            current, chunks = [], {}
+        current.append(s)
+        chunks.update(mine)
+    if current:
+        batches.append(current)
+    return batches
 
 
 def _prioritise(skills: list[dict]) -> None:
