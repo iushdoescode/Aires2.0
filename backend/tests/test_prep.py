@@ -225,3 +225,28 @@ def test_linkedin_link_is_refused_up_front(client):
     r = client.post("/api/prep", headers=h, json={"resumeId": resume_id, "role": "AI Engineer", "days": 7, "hoursPerDay": 2,
                                                     "jobUrls": ["https://www.linkedin.com/jobs/view/4479117360/"]})
     assert r.status_code == 422 and "LinkedIn blocks automatic reading" in r.text
+
+
+def test_coverage_requests_stay_under_the_token_budget():
+    from types import SimpleNamespace
+    from app import prep
+    chunks = [SimpleNamespace(id=f"c{i}", text="x" * 650) for i in range(7)]  # a 7-passage resume
+    skills = [{"name": f"S{i}"} for i in range(30)]
+    per_skill = {s["name"]: [(chunks[(i + k) % 7], 0.5) for k in range(3)] for i, s in enumerate(skills)}
+    batches = prep._coverage_batches(skills, per_skill)
+    assert sum(len(b) for b in batches) == 30
+    for b in batches:
+        distinct = {c.id: c for s in b for c, _ in per_skill[s["name"]]}
+        assert sum(len(c.text) for c in distinct.values()) <= prep.PROMPT_CHAR_BUDGET
+
+
+def test_too_large_fails_fast_without_leaking_details(monkeypatch):
+    from app import prep
+    from app.llm import LLMError
+    slept = []
+    monkeypatch.setattr(prep.time, "sleep", slept.append)
+    monkeypatch.setattr(prep, "complete_json", lambda *a, **k: (_ for _ in ()).throw(
+        LLMError("Groq error 413: Request too large in organization `org_secret`", retryable=True)))
+    with pytest.raises(prep.PrepFailed) as e:
+        prep._ask("s", "u")
+    assert slept == [] and "org_secret" not in str(e.value)
