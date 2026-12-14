@@ -205,3 +205,8 @@ def test_bare_array_reply_is_accepted(monkeypatch):
     from app import prep
     monkeypatch.setattr(prep, "complete_json", lambda *a, **k: [{"day": 1}])
     assert prep._ask("s", "u", key="days") == {"days": [{"day": 1}]}
+
+
+def test_unrelated_passage_is_not_quoted():
+    from app.prep import best_lines
+    assert best_lines("sam@example.com | Springfield", "Explain Kafka consumer groups") == ""
