@@ -141,8 +141,10 @@ def best_lines(passage: str, about: str, limit: int = 2) -> str:
     want = _words(about)
     ranked = sorted(range(len(lines)), key=lambda i: len(_words(lines[i]) & want), reverse=True)
     top = len(_words(lines[ranked[0]]) & want) if ranked else 0
+    if not top:
+        return ""  # nothing in this passage relates to the question: not worth quoting
     # A second line only when it's nearly as relevant as the best one
-    keep = sorted(i for i in ranked[:limit] if len(_words(lines[i]) & want) >= max(1, top * 0.6)) or ranked[:1]
+    keep = sorted(i for i in ranked[:limit] if len(_words(lines[i]) & want) >= top * 0.6)
     return " … ".join(lines[i] for i in keep)[:260]
 
 
@@ -154,7 +156,7 @@ def _cite(labels: list, passages: list[Passage], about: str) -> list[dict]:
         if not p:
             continue
         quote = best_lines(p.text, about)
-        if not any(o["quote"] == quote for o in out):
+        if quote and not any(o["quote"] == quote for o in out):
             out.append({"source": p.source_label, "kind": p.kind, "quote": quote})
     return out
 

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from ..auth import Viewer, require_user
 from ..db import get_db
 from ..models import PrepChunk, PrepPlan, PrepSource
+from ..jd_fetch import blocked_site
 from ..prep import MAX_JOBS, MIN_JD_CHARS, estimate_minutes, mark_if_stale, run_prep
 from ..prep_pdf import render_question_bank, render_study_plan
 from ..prompts import plain_text
@@ -43,6 +44,8 @@ class PrepIn(BaseModel):
         for u in v:
             if not re.match(r"^https?://\S+$", u) or len(u) > 2000:
                 raise ValueError(f"That isn't a valid link: {u[:80]}")
+            if site := blocked_site(u):
+                raise ValueError(f"{site} blocks automatic reading. Open the job, copy its description and paste the text instead.")
         return list(dict.fromkeys(v))
 
 

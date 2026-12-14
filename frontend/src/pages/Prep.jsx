@@ -12,6 +12,16 @@ const HOUR_PRESETS = [1, 2, 3, 4]
 const STATUS = { queued: 'Starting…', running: 'Building…', done: 'Ready', failed: 'Failed' }
 
 const isUrl = (s) => /^https?:\/\/\S+$/i.test(s.trim())
+
+// Job boards that block automatic reading (kept in step with BLOCKED_SITES in backend/app/jd_fetch.py)
+const BLOCKED = [['linkedin.com', 'LinkedIn'], ['indeed.com', 'Indeed'], ['glassdoor.com', 'Glassdoor'], ['glassdoor.co.in', 'Glassdoor'],
+  ['naukri.com', 'Naukri'], ['ziprecruiter.com', 'ZipRecruiter'], ['monster.com', 'Monster']]
+function blockedSite(url) {
+  let host = ''
+  try { host = new URL(url.trim()).hostname.toLowerCase() } catch { return null }
+  const hit = BLOCKED.find(([d]) => host === d || host.endsWith(`.${d}`) || (d === 'indeed.com' && `.${host}`.includes('.indeed.')))
+  return hit ? hit[1] : null
+}
 const preview = (text) => text.trim().split('\n').find((l) => l.trim())?.slice(0, 90) || 'Job description'
 
 export default function Prep() {
@@ -36,6 +46,10 @@ export default function Prep() {
     if (jobs.length >= MAX_JOBS) return setError(`Use at most ${MAX_JOBS} job posts.`)
     // One link per line can be pasted at once
     const lines = value.split('\n').map((l) => l.trim()).filter(Boolean)
+    const site = lines.every(isUrl) && lines.map(blockedSite).find(Boolean)
+    if (site) {
+      return setError(`${site} blocks automatic reading, so its links can't be used. Open the job on ${site}, click “See more”, select the whole description, copy it and paste the text here.`)
+    }
     const added = lines.every(isUrl)
       ? lines.map((u) => ({ id: crypto.randomUUID(), kind: 'url', value: u }))
       : value.length < 200
@@ -98,7 +112,7 @@ export default function Prep() {
             />
             <div className="row" style={{ marginTop: 10 }}>
               <button className="btn dark" onClick={addJob} disabled={!draft.trim()}>Add</button>
-              <span className="hint" style={{ margin: 0 }}>Company career pages, Greenhouse, Lever and Ashby links usually work.</span>
+              <span className="hint" style={{ margin: 0 }}>Links from company career pages, Greenhouse, Lever and Ashby usually work. For LinkedIn, Indeed or Naukri, paste the text.</span>
             </div>
 
             <div className="prep-jobs">
