@@ -14,6 +14,12 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 
+# Job boards that block automated reading (LinkedIn answers bots with HTTP 999). Their terms forbid
+# scraping, so these links are refused up front and the user is asked to paste the text instead.
+BLOCKED_SITES = {"linkedin.com": "LinkedIn", "indeed.com": "Indeed", "glassdoor.com": "Glassdoor",
+                 "glassdoor.co.in": "Glassdoor", "naukri.com": "Naukri", "ziprecruiter.com": "ZipRecruiter",
+                 "monster.com": "Monster"}
+
 MAX_BYTES = 2_000_000
 MAX_REDIRECTS = 4
 TIMEOUT = 15
@@ -35,6 +41,15 @@ def _check_public(url: str) -> None:
     for info in infos:
         if not ipaddress.ip_address(info[4][0].split("%")[0]).is_global:
             raise FetchError("That address isn't a public website.")
+
+
+def blocked_site(url: str) -> str | None:
+    """The job board's name if `url` is on a site that blocks automated reading."""
+    host = (urlparse(url.strip()).hostname or "").lower()
+    for domain, name in BLOCKED_SITES.items():
+        if host == domain or host.endswith("." + domain) or (domain == "indeed.com" and ".indeed." in f".{host}"):
+            return name
+    return None
 
 
 def fetch_job_post(url: str) -> tuple[str, str]:

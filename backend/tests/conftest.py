@@ -12,7 +12,7 @@ os.environ.update({
     "DATABASE_URL": f"sqlite:///{Path(_tmp, 'test.db').as_posix()}",
     "STORAGE_BACKEND": "local",
     "LOCAL_UPLOAD_DIR": str(Path(_tmp, "uploads")),
-    "GROQ_API_KEY": "", "ANTHROPIC_API_KEY": "",  # mock AI responses
+    "GROQ_API_KEY": "", "ANTHROPIC_API_KEY": "", "VOYAGE_API_KEY": "",  # mock AI, local embeddings
     "LIVEKIT_URL": "", "SMTP_HOST": "", "GOOGLE_CLIENT_ID": "", "GOOGLE_CLIENT_SECRET": "",
     "JWT_SECRET": "test-secret-0123456789-0123456789-0123456789",
 })

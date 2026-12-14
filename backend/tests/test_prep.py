@@ -210,3 +210,18 @@ def test_bare_array_reply_is_accepted(monkeypatch):
 def test_unrelated_passage_is_not_quoted():
     from app.prep import best_lines
     assert best_lines("sam@example.com | Springfield", "Explain Kafka consumer groups") == ""
+
+
+@pytest.mark.parametrize("url,site", [("https://www.linkedin.com/jobs/view/4479117360/", "LinkedIn"),
+                                       ("https://in.indeed.com/viewjob?jk=abc", "Indeed"),
+                                       ("https://www.naukri.com/job-listings-ai-engineer", "Naukri"),
+                                       ("https://boards.greenhouse.io/acme/jobs/123", None)])
+def test_blocked_job_boards_are_recognised(url, site):
+    assert jd_fetch.blocked_site(url) == site
+
+
+def test_linkedin_link_is_refused_up_front(client):
+    h, resume_id = _user(client)
+    r = client.post("/api/prep", headers=h, json={"resumeId": resume_id, "role": "AI Engineer", "days": 7, "hoursPerDay": 2,
+                                                    "jobUrls": ["https://www.linkedin.com/jobs/view/4479117360/"]})
+    assert r.status_code == 422 and "LinkedIn blocks automatic reading" in r.text
