@@ -237,9 +237,9 @@ function needBackend() {
 }
 
 // -> { id, status, step, progress, estimateMinutes }
-export async function createPrep({ resumeId, role, jobTexts, jobUrls, days, hoursPerDay }) {
+export async function createPrep({ resumeId, role, jobTexts, jobUrls, days, hoursPerDay, reviewSkills }) {
   needBackend()
-  return request('/api/prep', { method: 'POST', json: { resumeId, role, jobTexts, jobUrls, days, hoursPerDay } })
+  return request('/api/prep', { method: 'POST', json: { resumeId, role, jobTexts, jobUrls, days, hoursPerDay, reviewSkills } })
 }
 
 export async function listPreps() {
@@ -254,6 +254,8 @@ export async function getPrep(id) {
 }
 
 export const retryPrep = (id) => request(`/api/prep/${id}/retry`, { method: 'POST' })
+// Resume a prep paused for review: skills to drop and corrected levels (0-3)
+export const reviewPrep = (id, { remove, levels }) => request(`/api/prep/${id}/review`, { method: 'POST', json: { remove, levels } })
 export const deletePrep = (id) => request(`/api/prep/${id}`, { method: 'DELETE' })
 
 // kind: 'study-plan' | 'questions'

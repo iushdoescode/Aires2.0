@@ -12,7 +12,8 @@ from ..auth import Viewer, require_user
 from ..db import get_db
 from ..models import PrepChunk, PrepPlan, PrepSource
 from ..jd_fetch import blocked_site
-from ..prep import MAX_JOBS, MIN_JD_CHARS, estimate_minutes, mark_if_stale, run_prep
+from ..prep import MAX_JOBS, MIN_JD_CHARS, estimate_minutes, mark_if_stale
+from ..prep_graph import forget, run_prep
 from ..prep_pdf import render_question_bank, render_study_plan
 from ..prompts import plain_text
 from .resume import owned_resume
@@ -27,6 +28,7 @@ class PrepIn(BaseModel):
     jobUrls: list[str] = Field(default_factory=list, max_length=MAX_JOBS)
     days: int = Field(ge=1, le=60)
     hoursPerDay: float = Field(ge=0.5, le=12)
+    reviewSkills: bool = False  # pause after the skill map so the user can edit it
 
     @field_validator("jobTexts")
     @classmethod
@@ -51,6 +53,7 @@ class PrepIn(BaseModel):
 
 def _summary(p: PrepPlan) -> dict:
     return {"id": p.id, "role": p.role, "days": p.days, "hoursPerDay": p.hours_per_day, "status": p.status,
+            "reviewSkills": p.review_skills,
             "step": p.step, "progress": p.progress, "error": p.error, "createdAt": p.created_at}
 
 
@@ -80,7 +83,8 @@ def create_prep(body: PrepIn, background: BackgroundTasks, db: Session = Depends
         raise HTTPException(409, "Another prep is still being built. Wait for it to finish.")
 
     prep = PrepPlan(user_id=viewer.user_id, resume_id=resume.id, role=body.role.strip(), days=body.days,
-                    hours_per_day=body.hoursPerDay, status="queued", step="Waiting to start")
+                    hours_per_day=body.hoursPerDay, review_skills=body.reviewSkills,
+                    status="queued", step="Waiting to start")
     db.add(prep)
     db.flush()
     pos = 0
@@ -109,7 +113,8 @@ def list_preps(db: Session = Depends(get_db), viewer: Viewer = Depends(require_u
 def get_prep(prep_id: str, db: Session = Depends(get_db), viewer: Viewer = Depends(require_user)):
     prep = owned_prep(prep_id, db, viewer)
     mark_if_stale(db, prep)
-    return {**_summary(prep), "result": prep.result if prep.status == "done" else None}
+    # While waiting for review, result holds the draft skill map
+    return {**_summary(prep), "result": prep.result if prep.status in ("done", "review") else None}
 
 
 @router.post("/{prep_id}/retry")
@@ -130,6 +135,35 @@ def retry_prep(prep_id: str, background: BackgroundTasks, db: Session = Depends(
     return _summary(prep)
 
 
+class ReviewIn(BaseModel):
+    remove: list[str] = Field(default_factory=list, max_length=60)
+    levels: dict[str, int] = Field(default_factory=dict)
+
+    @field_validator("levels")
+    @classmethod
+    def _levels(cls, v: dict[str, int]) -> dict[str, int]:
+        if any(not 0 <= lvl <= 3 for lvl in v.values()):
+            raise ValueError("Levels go from 0 to 3.")
+        return v
+
+
+@router.post("/{prep_id}/review")
+def submit_review(prep_id: str, body: ReviewIn, background: BackgroundTasks, db: Session = Depends(get_db), viewer: Viewer = Depends(require_user)):
+    """Resume a prep paused at the skill-map review, with the user's edits."""
+    prep = owned_prep(prep_id, db, viewer)
+    if prep.status != "review":
+        raise HTTPException(409, "This prep isn't waiting for a review.")
+    names = {s["name"].lower() for s in (prep.result or {}).get("skills", [])}
+    if names and names <= {n.lower() for n in body.remove}:
+        raise HTTPException(400, "Keep at least one skill to build a plan.")
+    if _busy(db, viewer):
+        raise HTTPException(409, "Another prep is still being built. Wait for it to finish.")
+    prep.status, prep.step = "queued", "Building your plan"
+    db.commit()
+    background.add_task(run_prep, prep.id, body.model_dump())
+    return _summary(prep)
+
+
 @router.delete("/{prep_id}")
 def delete_prep(prep_id: str, db: Session = Depends(get_db), viewer: Viewer = Depends(require_user)):
     prep = owned_prep(prep_id, db, viewer)
@@ -139,6 +173,7 @@ def delete_prep(prep_id: str, db: Session = Depends(get_db), viewer: Viewer = De
     db.execute(delete(PrepSource).where(PrepSource.prep_id == prep.id))
     db.delete(prep)
     db.commit()
+    forget(prep_id)
     return {"ok": True}
 
 
