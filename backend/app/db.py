@@ -36,7 +36,11 @@ def _add_missing_columns() -> None:
     """create_all only creates new tables, so add columns introduced after a table existed."""
     from sqlalchemy import inspect, text
 
-    added = {"resumes": {"user_id": "VARCHAR(32) REFERENCES users(id)"}}
+    added = {
+        "resumes": {"user_id": "VARCHAR(32) REFERENCES users(id)"},
+        "prep_plans": {"review_skills": "BOOLEAN NOT NULL DEFAULT FALSE"},
+    }
+    indexed = {("resumes", "user_id")}
     inspector = inspect(engine)
     with engine.begin() as conn:
         for table, columns in added.items():
@@ -44,4 +48,5 @@ def _add_missing_columns() -> None:
             for name, ddl in columns.items():
                 if name not in existing:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
-                    conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_{name} ON {table} ({name})"))
+                    if (table, name) in indexed:
+                        conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_{name} ON {table} ({name})"))

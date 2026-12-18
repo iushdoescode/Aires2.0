@@ -16,6 +16,8 @@
 ![LiveKit](https://img.shields.io/badge/LiveKit_Agents-FF6352?logo=webrtc&logoColor=white)
 ![Groq](https://img.shields.io/badge/Groq_LLM-F55036)
 ![Voyage AI](https://img.shields.io/badge/Voyage_AI_embeddings-012A4A)
+![LangGraph](https://img.shields.io/badge/LangGraph-1C3C3C?logo=langchain&logoColor=white)
+![Chroma](https://img.shields.io/badge/Chroma_vector_DB-FF6446)
 ![Vercel](https://img.shields.io/badge/Vercel-000000?logo=vercel&logoColor=white)
 ![Render](https://img.shields.io/badge/Render-46E3B7?logo=render&logoColor=black)
 
@@ -65,7 +67,8 @@ Plus: email/password and Google sign-in, per-account history, and a playful anim
 | **AI** | Groq (`openai/gpt-oss-120b`), JSON mode | Roasts, rewrites, interview questions, scoring, resume structuring |
 | | Anthropic Claude (optional provider) | Drop-in alternative LLM |
 | **RAG** | Voyage AI embeddings (`voyage-4-lite`, 512-d) | Semantic retrieval over job posts and the resume for interview prep |
-| | Cosine search in Python over vectors stored in Postgres | A prep has a few hundred passages, so no vector database is needed |
+| | Chroma (in-memory collection per run) | Vector search with metadata filters; Postgres keeps the vectors as the source of truth |
+| **Agent orchestration** | LangGraph, with a Postgres checkpointer | Runs the prep pipeline as a graph: saved state after every step, resume after failures, and a human-review pause |
 | **Voice** | LiveKit Agents 1.9 + LiveKit Cloud | Hosts the interviewer agent and the real-time audio room |
 | | Deepgram Nova-3 (STT), Cartesia Sonic-3 (TTS), Silero (VAD) | Speech in, speech out, turn detection |
 | **Auth** | Argon2id, PyJWT, Google OAuth 2.0 (PKCE) | Built from scratch, no auth vendor |
@@ -131,6 +134,21 @@ If LiveKit isn't configured or the room can't be joined, the interview falls bac
 
 You give a target role, job descriptions (pasted text, or links that the API reads once), a timeframe and hours per day. Building the prep takes a few dozen LLM calls, so it runs as a background job and the page polls for progress.
 
+The pipeline is a **LangGraph** graph (`backend/app/prep_graph.py`):
+
+```mermaid
+flowchart LR
+    S([START]) --> RP[read_posts] --> EX[extract] --> IXN[index] --> SK[skill_map] --> CV[coverage]
+    CV -->|review on| RV["review<br/>interrupt()"]
+    CV -->|review off| SP[study_plan]
+    RV -->|user submits edits| SP
+    SP --> QB2[question_bank] --> FN[finish] --> E([END])
+```
+
+- **Checkpointer.** The graph's state is saved after every node (Postgres in production, SQLite locally). "Try again" after a failure resumes at the node that failed instead of starting over, and a prep survives a server restart.
+- **Human in the loop.** With "Let me check the skill map" on, the `review` node calls `interrupt()`. The graph stops, the page shows the skill map, and you can untick skills or correct your level. Submitting resumes the graph with `Command(resume=edits)`.
+- **Context, not state.** The database session and the Chroma index are passed to nodes as run context, so the saved state stays small: ids, the skill list, the plan and the questions.
+
 ```mermaid
 flowchart LR
     JD[Job posts<br/>text or URL] --> C[Chunk + embed<br/>Voyage AI]
@@ -149,7 +167,7 @@ flowchart LR
 ```
 
 1. **Read.** Each link is fetched once (public http(s) addresses only, re-checked on every redirect, size-capped). schema.org `JobPosting` data is used when the page has it, which also covers pages that render with JavaScript. LinkedIn and Indeed block automated reading, so their text is pasted instead.
-2. **Index.** Posts and resume are split into ~700-character passages on line boundaries and embedded with Voyage (`input_type: document`; queries use `query`).
+2. **Index.** Posts and resume are split into ~700-character passages on line boundaries and embedded with Voyage (`input_type: document`; queries use `query`). The vectors are stored in Postgres and loaded into a **Chroma** collection for each run, which searches with a filter for job-post or resume passages.
 3. **Skill map.** Groq extracts each post's skills (required vs. nice-to-have, with a quote), merges synonyms across posts (k8s = Kubernetes), and counts how many posts ask for each.
 4. **Coverage.** For every skill, the closest resume passages are retrieved and Groq rates the evidence from 0 (none) to 3 (strong, with results). Priority = demand x gap, so in-demand skills the resume barely shows get the most hours.
 5. **Study plan.** Hours are split by priority (strong skills still get revision time) and laid out day by day, with a review day at the end. A few days at a time, Groq writes goals, tasks with minutes, named resources and a checkpoint, grounded in the job-post passages retrieved for those topics.
@@ -184,7 +202,10 @@ AIRES2.0/
 │   │   ├── routers/            auth, resume, interview, prep, history
 │   │   ├── llm.py, prompts.py  LLM client and all prompts
 │   │   ├── original_edit.py    In-place PDF/DOCX editing
-│   │   ├── prep.py             Interview-prep RAG pipeline
+│   │   ├── prep.py             Interview-prep RAG steps
+│   │   ├── prep_graph.py       The LangGraph graph that runs them (checkpoints, review interrupt)
+│   │   ├── vector_store.py     Chroma vector search
+│   │   ├── checkpoints.py      LangGraph checkpointer (Postgres or SQLite)
 │   │   ├── embeddings.py       Voyage client (+ local stand-in)
 │   │   ├── jd_fetch.py         Safe job-post fetching
 │   │   ├── prep_pdf.py         Study plan and question bank PDFs
@@ -266,7 +287,7 @@ cd backend
 .venv/Scripts/python.exe -m pytest tests
 ```
 
-49 tests cover sign-up, login, rate limits, refresh-token rotation and reuse detection, email verification, password reset, access rules, the health check, config handling, damaged uploads, the rule-based resume parser, in-place PDF/DOCX editing, and the interview-prep pipeline (chunking, scheduling, the URL guard, Voyage batching and retries, citations, and the endpoints and PDFs end to end).
+61 tests cover sign-up, login, rate limits, refresh-token rotation and reuse detection, email verification, password reset, access rules, the health check, config handling, damaged uploads, the rule-based resume parser, in-place PDF/DOCX editing, and the interview-prep pipeline (chunking, scheduling, the URL guard, Voyage batching and retries, Chroma search, citations, the LangGraph review pause and resume-after-failure, and the endpoints and PDFs end to end).
 
 ## Deploy
 
@@ -334,9 +355,10 @@ lk agent create --secrets-file agent.secrets
 | POST | `/resume/{id}/interview` | `{role, minutes, difficulty}` → questions |
 | POST | `/interviews/{id}/token` | LiveKit join token with agent dispatch |
 | POST | `/interviews/{id}/score` | Grades the transcript and saves the scorecard |
-| POST | `/prep` | `{resumeId, role, jobTexts, jobUrls, days, hoursPerDay}`; starts building in the background |
-| GET | `/prep`, `/prep/{id}` | Your preps; one prep with progress, and the result once done |
-| POST | `/prep/{id}/retry` | Rebuild a failed prep |
+| POST | `/prep` | `{resumeId, role, jobTexts, jobUrls, days, hoursPerDay, reviewSkills}`; starts building in the background |
+| GET | `/prep`, `/prep/{id}` | Your preps; one prep with progress, the draft skill map while waiting for review, and the result once done |
+| POST | `/prep/{id}/review` | `{remove, levels}`; resumes a prep paused for review |
+| POST | `/prep/{id}/retry` | Resume a failed prep from the step that failed |
 | DELETE | `/prep/{id}` | Delete a prep |
 | GET | `/prep/{id}/study-plan.pdf`, `/prep/{id}/questions.pdf` | The two PDFs |
 | GET, DELETE | `/history` | Your past runs |

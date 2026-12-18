@@ -1,6 +1,9 @@
 """Interview prep: job posts + resume -> skill map, study plan and question bank, using RAG.
 
-Pipeline (runs in the background, progress saved on the PrepPlan row):
+This module holds the steps. prep_graph.py wires them into a LangGraph graph that runs in the
+background, saves its state after every step, and can pause for the user to review the skill map.
+
+Steps:
 1. Read job posts (pasted text, or fetched from a URL).
 2. Index: split posts and resume into passages, embed them (Voyage), store the vectors.
 3. Pull each post's requirements out with the LLM; merge synonyms into one skill list and count
@@ -16,20 +19,16 @@ import logging
 import math
 import re
 import time
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .db import SessionLocal
-from .embeddings import EmbeddingError, cosine, embed, embeddings_configured
-from .jd_fetch import FetchError, fetch_job_post
+from .embeddings import embed
 from .llm import LLMError, complete_json, llm_configured
-from .models import PrepChunk, PrepPlan, PrepSource, Resume
-from .prompts import plain_text
+from .models import PrepPlan, PrepSource
+from .vector_store import ChromaIndex, Passage
 
 log = logging.getLogger("aires.prep")
 
@@ -103,35 +102,6 @@ def chunk_text(text: str, size: int = CHUNK_CHARS) -> list[str]:
     if current:
         chunks.append(current)
     return chunks
-
-
-@dataclass
-class Passage:
-    label: str  # "J3" or "R2", as shown to the LLM
-    source_label: str
-    kind: str
-    text: str
-    score: float
-
-
-class Index:
-    """The prep's passages and vectors, searched in memory (a prep has at most a few hundred)."""
-
-    def __init__(self, chunks: list[PrepChunk], labels: dict[str, str]):
-        self.chunks = chunks
-        self.labels = labels  # source id -> human label
-
-    def search(self, query_vec: list[float], kind: str, k: int) -> list[tuple[PrepChunk, float]]:
-        scored = [(c, cosine(query_vec, c.embedding)) for c in self.chunks if c.kind == kind]
-        scored.sort(key=lambda x: x[1], reverse=True)
-        return scored[:k]
-
-    def passages(self, query_vec: list[float], jd_k: int, resume_k: int) -> list[Passage]:
-        out = []
-        for kind, k, prefix in (("jd", jd_k, "J"), ("resume", resume_k, "R")):
-            for i, (c, score) in enumerate(self.search(query_vec, kind, k), 1):
-                out.append(Passage(f"{prefix}{i}", self.labels.get(c.source_id, ""), kind, c.text, score))
-        return out
 
 
 def _format_passages(passages: list[Passage]) -> str:
@@ -330,119 +300,6 @@ def _progress(db: Session, prep: PrepPlan, step: str, progress: int) -> None:
     db.commit()
 
 
-def run_prep(prep_id: str) -> None:
-    """Background entry point: own database session; any failure is saved on the row."""
-    db = SessionLocal()
-    try:
-        prep = db.get(PrepPlan, prep_id)
-        if not prep:
-            return
-        try:
-            _run(db, prep)
-        except (PrepFailed, LLMError, EmbeddingError) as e:
-            db.rollback()
-            prep.status, prep.error = "failed", str(e)
-            db.commit()
-        except Exception:  # noqa: BLE001 - never leave a prep stuck as "running"
-            log.exception("prep %s failed", prep_id)
-            db.rollback()
-            prep.status, prep.error = "failed", "Something went wrong while building your prep. Try again."
-            db.commit()
-    finally:
-        db.close()
-
-
-def _run(db: Session, prep: PrepPlan) -> None:
-    prep.error, prep.result = "", None
-    db.execute(delete(PrepChunk).where(PrepChunk.prep_id == prep.id))
-
-    # 1. Read job posts
-    _progress(db, prep, "Reading the job posts", 3)
-    jobs = list(db.scalars(select(PrepSource).where(PrepSource.prep_id == prep.id, PrepSource.kind == "jd").order_by(PrepSource.position)))
-    for src in jobs:
-        if src.url and not src.text:
-            try:
-                title, text = fetch_job_post(src.url)
-                src.text, src.label, src.error = plain_text(text)[:20000], title[:200], ""
-            except FetchError as e:
-                src.error = str(e)
-            db.commit()
-    usable = [s for s in jobs if len(s.text) >= MIN_JD_CHARS]
-    if not usable:
-        raise PrepFailed("None of the job posts could be read. Paste the job descriptions as text instead.")
-
-    resume_src = db.scalars(select(PrepSource).where(PrepSource.prep_id == prep.id, PrepSource.kind == "resume")).first()
-    if not resume_src:
-        resume = db.get(Resume, prep.resume_id)
-        resume_src = PrepSource(prep_id=prep.id, kind="resume", label="Your resume", text=plain_text(resume.text if resume else ""))
-        db.add(resume_src)
-        db.commit()
-
-    # 2. Extract requirements (also gives each post a readable label)
-    for i, src in enumerate(usable):
-        _progress(db, prep, f"Reading requirements in post {i + 1} of {len(usable)}", 5 + int(25 * i / len(usable)))
-        if src.extracted is None:
-            raw = _ask(EXTRACT_SYSTEM, f"Target role: {prep.role}\n\nJob posting:\n{src.text[:JD_CHARS_FOR_LLM]}") if llm_configured() else _mock_extract(src.text)
-            try:
-                src.extracted = Extracted.model_validate(raw).model_dump()
-            except ValidationError:
-                src.extracted = Extracted().model_dump()
-        ex = src.extracted
-        if not src.label or src.label.lower().startswith("job post"):
-            src.label = " at ".join(p for p in (ex.get("title", ""), ex.get("company", "")) if p)[:200] or f"Job post {src.position + 1}"
-        db.commit()
-
-    # 3. Index passages
-    _progress(db, prep, "Indexing job posts and your resume", 32)
-    rows = []
-    for src in [*usable, resume_src]:
-        for pos, text in enumerate(chunk_text(src.text)):
-            rows.append(PrepChunk(prep_id=prep.id, source_id=src.id, kind=src.kind, position=pos, text=text, embedding=[]))
-    sources = {s.id: s for s in [*usable, resume_src]}
-    # The source name goes into each passage's vector, so "Acme backend post" context isn't lost when split
-    vectors = embed([f"{_label(sources, r.source_id)}\n{r.text}" for r in rows], "document")
-    for r, v in zip(rows, vectors):
-        r.embedding = v
-    db.add_all(rows)
-    db.commit()
-    labels = {s.id: s.label for s in [*usable, resume_src]}
-    index = Index(rows, labels)
-
-    # 4. Skill map: merge synonyms, count demand
-    _progress(db, prep, "Building the skill map", 40)
-    skills = _skill_map(usable)
-    if not skills:
-        raise PrepFailed("Couldn't find any skills in those job posts. Check that they are full job descriptions.")
-    queries = embed([f"Experience with {s['name']}" + (f" ({', '.join(s['aliases'][:4])})" if s["aliases"] else "") for s in skills], "query")
-    for s, q in zip(skills, queries):
-        s["_vec"] = q
-
-    _progress(db, prep, "Matching the skills to your resume", 48)
-    _rate_coverage(skills, index)
-    _prioritise(skills)
-
-    # 5. Study plan
-    plan = _study_plan(db, prep, skills, index)
-
-    # 6. Question bank
-    questions = _question_bank(db, prep, skills, index)
-
-    for s in skills:
-        s.pop("_vec", None)
-    prep.result = {
-        "role": prep.role,
-        "jobCount": len(usable),
-        "skills": skills,
-        "plan": plan,
-        "questions": questions,
-        "sources": [{"label": s.label or f"Job post {s.position + 1}", "url": s.url, "error": s.error, "used": s in usable} for s in jobs],
-        "engine": {"llm": get_settings().llm_provider if llm_configured() else "mock",
-                   "embeddings": get_settings().voyage_model if embeddings_configured() else "local"},
-    }
-    prep.status, prep.step, prep.progress = "done", "Ready", 100
-    db.commit()
-
-
 def _label(sources: dict[str, PrepSource], source_id: str) -> str:
     src = sources.get(source_id)
     return f"{'Job post' if src and src.kind == 'jd' else 'Resume'}: {src.label if src else ''}"
@@ -495,7 +352,7 @@ def _skill_map(usable: list[PrepSource]) -> list[dict]:
     return skills[:MAX_SKILLS]
 
 
-def _rate_coverage(skills: list[dict], index: Index) -> None:
+def _rate_coverage(skills: list[dict], index: ChromaIndex) -> None:
     per_skill = {}
     for s in skills:
         hits = index.search(s["_vec"], "resume", 3)
@@ -588,7 +445,7 @@ def _schedule(skills: list[dict], days: int, hours_per_day: float) -> tuple[list
     return topics, schedule
 
 
-def _study_plan(db: Session, prep: PrepPlan, skills: list[dict], index: Index) -> dict:
+def _study_plan(db: Session, prep: PrepPlan, skills: list[dict], index: ChromaIndex) -> dict:
     topics, schedule = _schedule(skills, prep.days, prep.hours_per_day)
     by_name = {s["name"]: s for s in skills}
     days_out: list[dict] = []
@@ -632,7 +489,7 @@ def _study_plan(db: Session, prep: PrepPlan, skills: list[dict], index: Index) -
             "topics": [{"name": s["name"], "hours": s["hours"], "level": s["level"]} for s in topics]}
 
 
-def _question_bank(db: Session, prep: PrepPlan, skills: list[dict], index: Index) -> list[dict]:
+def _question_bank(db: Session, prep: PrepPlan, skills: list[dict], index: ChromaIndex) -> list[dict]:
     # Topics by demand (what interviewers will ask), not by gap
     chosen = [s for s in skills if s["category"] != "soft"][:MAX_QUESTION_TOPICS]
     sections = []
@@ -673,7 +530,7 @@ def _clean_questions(items: list, passages: list[Passage]) -> list[dict]:
 
 def mark_if_stale(db: Session, prep: PrepPlan) -> None:
     """A server restart kills background work: don't leave the prep 'running' forever."""
-    if prep.status in ("queued", "running"):
+    if prep.status in ("queued", "running"):  # "review" waits for the user, so it never goes stale
         updated = prep.updated_at if prep.updated_at.tzinfo else prep.updated_at.replace(tzinfo=timezone.utc)
         if datetime.now(timezone.utc) - updated > STALE_AFTER:
             prep.status, prep.error = "failed", "This prep was interrupted. Try again."

@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Page, TopBar, popIn, stagger } from '../components/Layout'
 import PixelMascot from '../components/PixelMascot'
-import { deletePrep, downloadPrepPdf, getPrep, retryPrep } from '../api'
+import { deletePrep, downloadPrepPdf, getPrep, retryPrep, reviewPrep } from '../api'
 
 const LEVELS = ['None yet', 'Mentioned', 'Used', 'Strong']
 const TABS = [['skills', 'Skill map'], ['plan', 'Study plan'], ['questions', 'Questions'], ['sources', 'Sources']]
@@ -51,6 +51,15 @@ export default function PrepView() {
     }
   }
 
+  async function submitReview(edits) {
+    try {
+      setPrep(await reviewPrep(id, edits))
+      setPoll((n) => n + 1)
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
   async function remove() {
     try {
       await deletePrep(id)
@@ -81,7 +90,8 @@ export default function PrepView() {
   }
 
   const building = prep.status === 'queued' || prep.status === 'running'
-  const result = prep.result
+  const reviewing = prep.status === 'review'
+  const result = prep.status === 'done' ? prep.result : null
 
   return (
     <Page>
@@ -130,6 +140,8 @@ export default function PrepView() {
           </div>
         </div>
       )}
+
+      {reviewing && prep.result && <Review draft={prep.result} onSubmit={submitReview} onDelete={remove} />}
 
       {error && prep && <p className="error-text">{error}</p>}
 
@@ -188,6 +200,67 @@ function SkillMap({ result }) {
           <span className="skill-hours">{hours[s.name] ? `${hours[s.name]} h` : '-'}</span>
         </motion.div>
       ))}
+    </motion.div>
+  )
+}
+
+// The graph is paused (LangGraph interrupt) until the user confirms the skill map
+function Review({ draft, onSubmit, onDelete }) {
+  const [removed, setRemoved] = useState(() => new Set())
+  const [levels, setLevels] = useState({})
+  const [sending, setSending] = useState(false)
+  const kept = draft.skills.length - removed.size
+
+  function toggle(name) {
+    setRemoved((prev) => {
+      const next = new Set(prev)
+      if (next.has(name)) next.delete(name)
+      else next.add(name)
+      return next
+    })
+  }
+
+  async function send() {
+    setSending(true)
+    await onSubmit({ remove: [...removed], levels })
+    setSending(false)
+  }
+
+  return (
+    <motion.div variants={stagger} initial="hidden" animate="show">
+      <div className="card mint prep-review-head">
+        <div>
+          <p className="label">Check your skill map</p>
+          <p className="hint" style={{ margin: 0 }}>
+            These are the skills {draft.jobCount} job post{draft.jobCount === 1 ? '' : 's'} ask for, and how well your resume shows each one.
+            Untick anything you don’t want to study, and fix a level if it’s wrong. The plan and questions are written from this list.
+          </p>
+        </div>
+        <button className="btn dark" onClick={send} disabled={sending || kept === 0}>
+          {sending ? 'Starting…' : `Build my plan (${kept} skill${kept === 1 ? '' : 's'})`}
+        </button>
+      </div>
+      {draft.skills.map((s) => {
+        const off = removed.has(s.name)
+        const level = levels[s.name] ?? s.level
+        return (
+          <motion.div key={s.name} className={`card skill-row review-row${off ? ' off' : ''}`} variants={popIn}>
+            <label className="skill-name prep-check">
+              <input type="checkbox" checked={!off} onChange={() => toggle(s.name)} aria-label={`Study ${s.name}`} />
+              <b>{s.name}</b>
+            </label>
+            <span className="hint" style={{ margin: 0 }}>{s.jobs} of {draft.jobCount} posts{s.must ? `, ${s.must} required` : ''}</span>
+            <div className="skill-level">
+              <select className="input level-select" value={level} disabled={off} aria-label={`Your level in ${s.name}`}
+                onChange={(e) => setLevels((prev) => ({ ...prev, [s.name]: Number(e.target.value) }))}>
+                {LEVELS.map((l, i) => <option key={l} value={i}>{l}</option>)}
+              </select>
+              {s.note && <span className="hint" style={{ margin: 0 }}>{s.note}</span>}
+            </div>
+          </motion.div>
+        )
+      })}
+      <p className="foot-note"><button className="btn" onClick={onDelete}>Delete this prep</button></p>
     </motion.div>
   )
 }
@@ -259,6 +332,8 @@ function Sources({ result }) {
       <p className="hint">
         Retrieval: {result.engine.embeddings === 'local' ? 'local word vectors (add a Voyage key for semantic search)' : `${result.engine.embeddings} embeddings`} ·
         Generation: {result.engine.llm}
+        {result.engine.orchestration && ` · Pipeline: ${result.engine.orchestration === 'langgraph' ? 'LangGraph' : result.engine.orchestration}`}
+        {result.engine.vectorStore && ` · Vector store: ${result.engine.vectorStore === 'chroma' ? 'Chroma' : result.engine.vectorStore}`}
       </p>
     </div>
   )

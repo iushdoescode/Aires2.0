@@ -142,7 +142,9 @@ class PrepPlan(Base):
     role: Mapped[str] = mapped_column(String(120))
     days: Mapped[int] = mapped_column(Integer)
     hours_per_day: Mapped[float] = mapped_column(Float)
-    status: Mapped[str] = mapped_column(String(16), default="queued")  # queued | running | done | failed
+    status: Mapped[str] = mapped_column(String(16), default="queued")  # queued | running | review | done | failed
+    # Pause after the skill map so the user can remove skills or correct their level
+    review_skills: Mapped[bool] = mapped_column(Boolean, default=False)
     step: Mapped[str] = mapped_column(String(160), default="")
     progress: Mapped[int] = mapped_column(Integer, default=0)  # 0-100
     error: Mapped[str] = mapped_column(Text, default="")

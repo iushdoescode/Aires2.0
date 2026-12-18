@@ -9,7 +9,7 @@ import { createPrep, listPreps } from '../api'
 const MAX_JOBS = 12
 const DAY_PRESETS = [7, 14, 30]
 const HOUR_PRESETS = [1, 2, 3, 4]
-const STATUS = { queued: 'Starting…', running: 'Building…', done: 'Ready', failed: 'Failed' }
+const STATUS = { queued: 'Starting…', running: 'Building…', review: 'Needs review', done: 'Ready', failed: 'Failed' }
 
 const isUrl = (s) => /^https?:\/\/\S+$/i.test(s.trim())
 
@@ -28,6 +28,7 @@ export default function Prep() {
   const { resume } = useApp()
   const navigate = useNavigate()
   const [role, setRole] = useState('')
+  const [review, setReview] = useState(true)
   const [jobs, setJobs] = useState([]) // [{ id, kind: 'url' | 'text', value }]
   const [draft, setDraft] = useState('')
   const [days, setDays] = useState(14)
@@ -77,6 +78,7 @@ export default function Prep() {
         jobUrls: jobs.filter((j) => j.kind === 'url').map((j) => j.value),
         days: Number(days),
         hoursPerDay: Number(hours),
+        reviewSkills: review,
       })
       navigate(`/prep/${prep.id}`)
     } catch (e) {
@@ -164,6 +166,10 @@ export default function Prep() {
             <li>A question bank per technology plus your own projects, each citing the job post or resume line behind it</li>
             <li>Both as PDFs</li>
           </ul>
+          <label className="prep-check">
+            <input type="checkbox" checked={review} onChange={(e) => setReview(e.target.checked)} />
+            Let me check the skill map before the plan is written
+          </label>
           <button className="btn dark wide" onClick={start} disabled={busy}>{busy ? 'Starting…' : 'Build my prep'}</button>
           {error && <p className="error-text" style={{ textAlign: 'left', margin: 0 }}>{error}</p>}
           <p className="hint" style={{ margin: 0 }}>Takes a few minutes. You can leave the page and come back.</p>
