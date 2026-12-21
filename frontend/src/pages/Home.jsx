@@ -40,6 +40,7 @@ export default function Home() {
   const [drag, setDrag] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
+  const [showAll, setShowAll] = useState(false)
 
   const toUpload = () => uploadRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
 
@@ -84,6 +85,9 @@ export default function Home() {
 
   const go = (to) => (resume ? navigate(to) : nudge('Upload a resume first.'))
   const others = mine.filter((r) => r.id !== resume?.id)
+  // Keep the upload card compact: the three most recent, the rest behind a toggle
+  const RECENT = 3
+  const shown = showAll ? others : others.slice(0, RECENT)
 
   return (
     <Page>
@@ -144,14 +148,19 @@ export default function Home() {
 
           {others.length > 0 && (
             <div className="my-resumes">
-              <span className="label">Your resumes</span>
+              <span className="label">{resume ? 'Or switch to' : 'Your resumes'}</span>
               <div className="chips">
-                {others.map((r) => (
+                {shown.map((r) => (
                   <button key={r.id} className="btn chip" title={`Uploaded ${new Date(r.createdAt).toLocaleDateString()}`}
                     onClick={() => { setError(''); setResume({ id: r.id, name: r.name, size: r.size }) }}>
                     {r.name}
                   </button>
                 ))}
+                {others.length > RECENT && (
+                  <button className="btn chip more" onClick={() => setShowAll((v) => !v)}>
+                    {showAll ? 'Show fewer' : `+${others.length - RECENT} more`}
+                  </button>
+                )}
               </div>
             </div>
           )}
