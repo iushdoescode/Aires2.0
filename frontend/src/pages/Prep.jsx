@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Page, TopBar, popIn, stagger } from '../components/Layout'
-import PixelMascot from '../components/PixelMascot'
+import Shape from '../components/Shape'
 import { useApp } from '../context/AppContext'
 import { createPrep, listPreps } from '../api'
 
@@ -158,7 +158,7 @@ export default function Prep() {
         </motion.div>
 
         <motion.div className="card mint interviewer-card" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.2, type: 'spring' }}>
-          <PixelMascot shape="star" />
+          <Shape kind="spark" />
           <h3>What you’ll get</h3>
           <ul className="list">
             <li>A skill map: what these employers ask for most, and how your resume covers it</li>
@@ -170,7 +170,7 @@ export default function Prep() {
             <input type="checkbox" checked={review} onChange={(e) => setReview(e.target.checked)} />
             Let me check the skill map before the plan is written
           </label>
-          <button className="btn dark wide" onClick={start} disabled={busy}>{busy ? 'Starting…' : 'Build my prep'}</button>
+          <button className="btn dark wide arrow" onClick={start} disabled={busy}>{busy ? 'Starting…' : 'Build my prep'}</button>
           {error && <p className="error-text" style={{ textAlign: 'left', margin: 0 }}>{error}</p>}
           <p className="hint" style={{ margin: 0 }}>Takes a few minutes. You can leave the page and come back.</p>
         </motion.div>

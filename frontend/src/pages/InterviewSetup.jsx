@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Page, TopBar, popIn, stagger } from '../components/Layout'
-import PixelMascot from '../components/PixelMascot'
+import Shape from '../components/Shape'
 import { useApp } from '../context/AppContext'
 
 const DURATIONS = [15, 30, 45]
@@ -166,12 +166,12 @@ export default function InterviewSetup() {
         </motion.div>
 
         <motion.div className="card lavender interviewer-card" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.2, type: 'spring' }}>
-          <PixelMascot shape="fish" />
+          <Shape kind="buddy" />
           <h3>Your interviewer</h3>
           <p>
             About {questionCount(interview.minutes)} questions. Pause anytime. You get a scorecard at the end.
           </p>
-          <button className="btn dark wide" onClick={() => start(false)}>Start interview</button>
+          <button className="btn dark wide arrow" onClick={() => start(false)}>Start interview</button>
           {error && (
             <>
               <p className="error-text" style={{ textAlign: 'left', margin: 0 }}>{error}</p>

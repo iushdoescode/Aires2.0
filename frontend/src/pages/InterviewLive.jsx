@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Loading, Page, TopBar } from '../components/Layout'
-import PixelMascot from '../components/PixelMascot'
+import Shape from '../components/Shape'
 import { useApp } from '../context/AppContext'
 import { createInterview } from '../api'
 import useLiveKitInterview from '../hooks/useLiveKitInterview'
@@ -258,7 +258,7 @@ export default function InterviewLive() {
           {interview.camera && (
             <video ref={camRef} className="cam-preview" autoPlay muted playsInline style={{ position: 'absolute', top: 16, right: 16 }} />
           )}
-          <PixelMascot shape="fish" active={isSpeaking} />
+          <Shape kind="buddy" active={isSpeaking} />
           <Waveform active={!paused && (isSpeaking || isListening)} />
           {lk && <p className="hint" style={{ margin: -10 }}>{paused ? 'Paused' : isSpeaking ? 'Interviewer is speaking' : room.agentState === 'thinking' ? 'Thinking…' : room.micOn ? 'Listening, answer out loud' : 'Mic is off'}</p>}
 

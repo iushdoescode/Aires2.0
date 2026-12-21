@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Loading, Page, TopBar } from '../components/Layout'
-import PixelMascot from '../components/PixelMascot'
+import Shape from '../components/Shape'
 import { useApp } from '../context/AppContext'
 import { clearHistory as apiClearHistory, getHistory, usingBackend } from '../api'
 
@@ -41,9 +41,9 @@ export default function History() {
 
       {history.length === 0 ? (
         <motion.div className="card empty-state" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-          <PixelMascot shape="star" />
+          <Shape kind="spark" />
           <p className="label">Nothing here yet.</p>
-          <Link to="/" className="btn dark">Upload a resume</Link>
+          <Link to="/" className="btn dark arrow">Upload a resume</Link>
         </motion.div>
       ) : (
         <AnimatePresence initial={false}>

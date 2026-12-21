@@ -3,8 +3,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useAuth } from '../context/AuthContext'
 import { resendVerification, signOut } from '../api'
-import { BRAND } from '../config'
-import PixelMascot from './PixelMascot'
+import Logo from './Logo'
+import Shape from './Shape'
 
 export function Page({ children }) {
   return (
@@ -27,17 +27,15 @@ export function TopBar({ center = false }) {
 
   return (
     <>
-    <header className={`topbar${center ? ' center' : ''}`}>
-      {!center && (
-        <div className="row">
+    <header className="topbar">
+      <div className="row">
+        <Logo />
+        {!center && (
           <button className="btn icon-btn" onClick={back} aria-label="Go back">
             ← Back
           </button>
-          <Link to="/" className="brand">
-            {BRAND}
-          </Link>
-        </div>
-      )}
+        )}
+      </div>
       <div className="row">
         {!center && (
           <Link to="/" className="btn">
@@ -135,7 +133,7 @@ export const popIn = {
 export function Loading({ text = 'Reading your resume…', shape = 'fish' }) {
   return (
     <div className="loading">
-      <PixelMascot shape={shape} active />
+      <Shape kind={shape === 'star' ? 'spark' : 'buddy'} size={120} active />
       <motion.span animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 1.4, repeat: Infinity }}>
         {text}
       </motion.span>

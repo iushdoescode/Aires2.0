@@ -3,7 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Loading, Page, TopBar, popIn, stagger } from '../components/Layout'
 import AnimatedNumber from '../components/AnimatedNumber'
-import PixelMascot from '../components/PixelMascot'
+import Shape from '../components/Shape'
 import { useApp } from '../context/AppContext'
 import { scoreInterview } from '../api'
 
@@ -51,7 +51,7 @@ export default function Scorecard() {
       {result && (
         <motion.div variants={stagger} initial="hidden" animate="show">
           <motion.div className="card yellow score-hero" variants={popIn}>
-            <PixelMascot shape="star" />
+            <Shape kind="spark" />
             <div>
               <div className="big-score"><AnimatedNumber value={result.overall} duration={1.2} /></div>
               <div>overall, {result.answered} of {lastInterview.total} questions answered</div>
@@ -81,7 +81,7 @@ export default function Scorecard() {
           </div>
 
           <motion.div className="row" variants={popIn}>
-            <button className="btn dark" onClick={() => navigate('/interview')}>Practice again</button>
+            <button className="btn dark arrow" onClick={() => navigate('/interview')}>Practice again</button>
             <button className="btn" onClick={() => navigate('/')}>Back home</button>
           </motion.div>
         </motion.div>
