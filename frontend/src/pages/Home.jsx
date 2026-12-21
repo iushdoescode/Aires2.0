@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { motion, useAnimationControls } from 'framer-motion'
-import { Page, TopBar, popIn, stagger } from '../components/Layout'
-import PixelMascot from '../components/PixelMascot'
+import { Page, TopBar } from '../components/Layout'
+import { HeroArt } from '../components/Shape'
+import { CountUp, GrowIn, Parallax, RevealText, reveal } from '../components/Motion'
 import { useApp } from '../context/AppContext'
 import { useAuth } from '../context/AuthContext'
 import { listResumes, uploadResume } from '../api'
@@ -10,12 +11,22 @@ import { ACCEPTED_EXT, INTERVIEW_PRICE, MAX_FILE_BYTES } from '../config'
 
 const formatSize = (bytes) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)
 
-const ACTIONS = [
-  { tone: 'salmon', title: 'Roast it', text: 'Blunt, funny feedback. Every burn has a fix.', cta: 'Roast my resume', to: '/roast' },
-  { tone: 'butter', title: 'Improve it', text: 'Line-by-line rewrites you accept or skip.', cta: 'Improve my resume', to: '/improve' },
-  { tone: 'lavender', title: 'Interview me', text: `A spoken mock interview. Paid: ${INTERVIEW_PRICE}`, cta: 'Set up interview', to: '/interview' },
-  { tone: 'mint', title: 'Prep for a job', text: 'Study plan and question bank from real job posts.', cta: 'Start prepping', to: '/prep' },
+const TOOLS = [
+  { tone: 'coral', title: 'Roast it', text: 'Blunt, funny feedback on every section. Each burn comes with a fix.', to: '/roast' },
+  { tone: 'yellow', title: 'Improve it', text: 'Line-by-line rewrites you accept or skip, then download the new file.', to: '/improve' },
+  { tone: 'blue', title: 'Interview me', text: `A spoken mock interview built from your resume. Paid: ${INTERVIEW_PRICE}`, to: '/interview' },
+  { tone: 'purple', title: 'Prep for a job', text: 'A study plan and question bank built from real job posts.', to: '/prep' },
 ]
+
+const STATS = [
+  { tone: 'white', value: 8, range: [60, -20], text: 'questions in a typical mock interview, asked out loud and scored at the end.' },
+  { tone: 'purple', value: 12, range: [110, -40], text: 'job posts can feed one prep plan, so the skill map reflects the whole market.' },
+  { tone: 'coral', value: 4, range: [160, -60], text: 'scores on every interview: clarity, specific results, structure and confidence.' },
+]
+
+// The four tool rows slide in one after another
+const list = { hidden: {}, show: { transition: { staggerChildren: 0.09 } } }
+const row = { hidden: { opacity: 0, y: 24 }, show: { opacity: 1, y: 0, transition: { duration: 0.6, ease: [0.22, 1, 0.36, 1] } } }
 
 export default function Home() {
   const { resume, setResume } = useApp()
@@ -24,14 +35,18 @@ export default function Home() {
   const navigate = useNavigate()
   const location = useLocation()
   const inputRef = useRef(null)
+  const uploadRef = useRef(null)
   const shake = useAnimationControls()
   const [drag, setDrag] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
 
+  const toUpload = () => uploadRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+
   const nudge = (msg) => {
     setError(msg)
-    shake.start({ x: [0, -10, 10, -6, 6, 0], transition: { duration: 0.45 } })
+    toUpload()
+    shake.start({ x: [0, -10, 10, -6, 6, 0], transition: { duration: 0.45, delay: 0.3 } })
   }
 
   useEffect(() => {
@@ -68,91 +83,122 @@ export default function Home() {
   }, [user, resume?.id])
 
   const go = (to) => (resume ? navigate(to) : nudge('Upload a resume first.'))
+  const others = mine.filter((r) => r.id !== resume?.id)
 
   return (
     <Page>
       <TopBar center />
 
       <section className="hero">
-        <motion.div className="hero-left" initial={{ x: -60, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ delay: 0.15, type: 'spring' }}>
-          <PixelMascot shape="fish" />
-        </motion.div>
-        <motion.h1 initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} transition={{ type: 'spring', stiffness: 200, damping: 18 }}>
-          Let AI
-          <br />
-          Fix your resume.
-        </motion.h1>
-        <motion.div className="hero-right" initial={{ x: 60, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ delay: 0.25, type: 'spring' }}>
-          <PixelMascot shape="star" />
+        <RevealText as="h1" onView={false} delay={0.1} lines={[['Let', 'AI', { text: 'fix', squiggle: true }], ['your', 'resume.']]} />
+        <motion.p className="hero-sub" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.55, duration: 0.6 }}>
+          One resume. Four ways to get hired.
+        </motion.p>
+        <motion.button className="btn arrow" onClick={toUpload} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7, duration: 0.5 }}>
+          {resume ? 'Your resume is ready' : 'Upload your resume'}
+        </motion.button>
+      </section>
+
+      <GrowIn className="band">
+        <div className="card band-card" ref={uploadRef}>
+          <h2 className="h3">Start with your resume.</h2>
+          <p className="muted band-copy">Drop it in once. Every tool below works from the same file.</p>
+          <motion.div animate={shake}>
+            <div
+              className={`dropzone${drag ? ' drag' : ''}`}
+              onClick={() => inputRef.current?.click()}
+              onDragOver={(e) => { e.preventDefault(); setDrag(true) }}
+              onDragLeave={() => setDrag(false)}
+              onDrop={onDrop}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && inputRef.current?.click()}
+            >
+              {uploading ? (
+                <motion.span animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 1.2, repeat: Infinity }}>Uploading…</motion.span>
+              ) : resume ? (
+                <>
+                  <span className="file-name">{resume.name}</span>
+                  <span className="muted">{formatSize(resume.size)}, ready</span>
+                  <div className="row" style={{ justifyContent: 'center' }}>
+                    <button className="btn" onClick={(e) => { e.stopPropagation(); inputRef.current?.click() }}>Replace</button>
+                    <button className="btn" onClick={(e) => { e.stopPropagation(); setResume(null) }}>Remove</button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span>Drop your resume here or</span>
+                  <button className="btn dark" onClick={(e) => { e.stopPropagation(); inputRef.current?.click() }}>Browse files</button>
+                </>
+              )}
+              <input
+                ref={inputRef}
+                type="file"
+                accept=".pdf,.doc,.docx"
+                hidden
+                onChange={(e) => { handleFile(e.target.files?.[0]); e.target.value = '' }}
+              />
+            </div>
+            {error && <p className="error-text">{error}</p>}
+          </motion.div>
+
+          {others.length > 0 && (
+            <div className="my-resumes">
+              <span className="label">Your resumes</span>
+              <div className="chips">
+                {others.map((r) => (
+                  <button key={r.id} className="btn chip" title={`Uploaded ${new Date(r.createdAt).toLocaleDateString()}`}
+                    onClick={() => { setError(''); setResume({ id: r.id, name: r.name, size: r.size }) }}>
+                    {r.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <p className="hint">PDF, DOC or DOCX, up to 5 MB</p>
+        </div>
+        <Parallax className="band-art" from={40} to={-40}><HeroArt /></Parallax>
+      </GrowIn>
+
+      <section className="block">
+        <div className="block-head">
+          <RevealText className="h2" lines={[['Four', 'tools.'], ['One', 'goal.']]} />
+          <motion.p className="block-copy" {...reveal}>Each one reads the resume you uploaded, so you can go from feedback to rewrite to rehearsal without starting over.</motion.p>
+        </div>
+        <motion.div className="card tool-list" variants={list} initial="hidden" whileInView="show" viewport={{ once: true, margin: '-60px' }}>
+          {TOOLS.map((t) => (
+            <motion.button key={t.to} className="tool-row" variants={row} onClick={() => go(t.to)}>
+              <span className={`tool-dot ${t.tone}`} />
+              <span className="tool-title">{t.title}</span>
+              <span className="tool-text">{t.text}</span>
+              <span className="tool-go" aria-hidden />
+            </motion.button>
+          ))}
         </motion.div>
       </section>
 
-      <motion.div className="card" style={{ padding: 16 }} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-        <motion.div animate={shake}>
-          <div
-            className={`dropzone${drag ? ' drag' : ''}`}
-            onClick={() => inputRef.current?.click()}
-            onDragOver={(e) => { e.preventDefault(); setDrag(true) }}
-            onDragLeave={() => setDrag(false)}
-            onDrop={onDrop}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && inputRef.current?.click()}
-          >
-            {uploading ? (
-              <motion.span animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 1.2, repeat: Infinity }}>Uploading…</motion.span>
-            ) : resume ? (
-              <>
-                <span className="file-name">{resume.name}</span>
-                <span>{formatSize(resume.size)}, ready</span>
-                <div className="row" style={{ justifyContent: 'center' }}>
-                  <button className="btn" onClick={(e) => { e.stopPropagation(); inputRef.current?.click() }}>Replace file</button>
-                  <button className="btn" onClick={(e) => { e.stopPropagation(); setResume(null) }}>Remove</button>
-                </div>
-              </>
-            ) : (
-              <>
-                <span><b>Drop your resume here</b> or</span>
-                <button className="btn dark" onClick={(e) => { e.stopPropagation(); inputRef.current?.click() }}>Browse files</button>
-              </>
-            )}
-            <input
-              ref={inputRef}
-              type="file"
-              accept=".pdf,.doc,.docx"
-              hidden
-              onChange={(e) => { handleFile(e.target.files?.[0]); e.target.value = '' }}
-            />
-          </div>
-          {error && <p className="error-text">{error}</p>}
-        </motion.div>
-
-        {mine.filter((r) => r.id !== resume?.id).length > 0 && (
-          <div className="my-resumes">
-            <span className="label">Your resumes</span>
-            <div className="chips">
-              {mine.filter((r) => r.id !== resume?.id).map((r) => (
-                <button key={r.id} className="btn chip" title={`Uploaded ${new Date(r.createdAt).toLocaleDateString()}`}
-                  onClick={() => { setError(''); setResume({ id: r.id, name: r.name, size: r.size }) }}>
-                  {r.name}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <motion.div className="actions-grid four" variants={stagger} initial="hidden" animate="show">
-          {ACTIONS.map((a) => (
-            <motion.div key={a.to} className={`card action-card ${a.tone}`} variants={popIn} whileHover={{ y: -4, rotate: -0.5 }}>
-              <h3>{a.title}</h3>
-              <p>{a.text}</p>
-              <button className="btn dark" onClick={() => go(a.to)}>{a.cta}</button>
-            </motion.div>
+      <section className="block numbers">
+        <div className="numbers-copy">
+          <RevealText className="h2" lines={[['A', 'few', 'numbers'], ['behind', 'the'], [{ text: 'feedback', squiggle: true }]]} />
+          <motion.p className="block-copy small" {...reveal}>Everything AIRES says comes from your own resume and the jobs you’re after, not a generic checklist.</motion.p>
+        </div>
+        <div className="stat-grid">
+          {STATS.map((s, i) => (
+            <Parallax key={s.value} className={`stat ${s.tone}`} from={s.range[0]} to={s.range[1]}>
+              <motion.div className="stat-inner" {...reveal} transition={{ ...reveal.transition, delay: i * 0.12 }}>
+                <span className="stat-value"><CountUp value={s.value} /></span>
+                <p>{s.text}</p>
+              </motion.div>
+            </Parallax>
           ))}
-        </motion.div>
-      </motion.div>
+        </div>
+      </section>
 
-      <p className="foot-note">PDF, DOC or DOCX, up to 5 MB</p>
+      <GrowIn className="cta-band">
+        <RevealText className="h2" lines={[['Ready', 'when', 'you', 'are.']]} />
+        <p className="block-copy">Upload a resume and start with whichever tool you need.</p>
+        <button className="btn dark arrow" onClick={toUpload}>{resume ? 'Pick a tool' : 'Upload your resume'}</button>
+      </GrowIn>
     </Page>
   )
 }

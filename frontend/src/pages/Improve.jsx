@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Loading, Page, TopBar, popIn, stagger } from '../components/Layout'
 import AnimatedNumber from '../components/AnimatedNumber'
-import Roamer from '../components/Roamer'
 import { useApp } from '../context/AppContext'
 import { useNavigate } from 'react-router-dom'
 import { improveResume, saveDecisions, usingBackend } from '../api'
@@ -167,7 +166,6 @@ export default function Improve() {
         </>
       )}
 
-      <Roamer shape="star" bottom={24} />
     </Page>
   )
 }

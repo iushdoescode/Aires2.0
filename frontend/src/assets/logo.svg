@@ -1,0 +1,6 @@
+<!-- Placeholder logo. Replace this file with your own logo (keep the name logo.svg, or update src/components/Logo.jsx). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="18" fill="#8a6cff"/>
+  <path d="M32 13c1.6 9.6 5.4 13.4 15 15-9.6 1.6-13.4 5.4-15 15-1.6-9.6-5.4-13.4-15-15 9.6-1.6 13.4-5.4 15-15Z" fill="#ffffff"/>
+  <circle cx="46" cy="46" r="5" fill="#f7dc3b"/>
+</svg>

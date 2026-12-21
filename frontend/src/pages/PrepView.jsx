@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Page, TopBar, popIn, stagger } from '../components/Layout'
-import PixelMascot from '../components/PixelMascot'
+import Shape from '../components/Shape'
 import { deletePrep, downloadPrepPdf, getPrep, retryPrep, reviewPrep } from '../api'
 
 const LEVELS = ['None yet', 'Mentioned', 'Used', 'Strong']
@@ -84,7 +84,7 @@ export default function PrepView() {
     return (
       <Page>
         <TopBar />
-        {error ? <ErrorCard text={error} /> : <div className="loading"><PixelMascot shape="star" active /><span>Loading…</span></div>}
+        {error ? <ErrorCard text={error} /> : <div className="loading"><Shape kind="spark" active /><span>Loading…</span></div>}
       </Page>
     )
   }
@@ -118,7 +118,7 @@ export default function PrepView() {
 
       {building && (
         <motion.div className="card prep-progress" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-          <PixelMascot shape="star" active />
+          <Shape kind="spark" active />
           <div style={{ flex: 1 }}>
             <p className="label">{prep.step || 'Starting…'}</p>
             <div className="bar"><motion.div className="bar-fill" animate={{ width: `${Math.max(4, prep.progress)}%` }} transition={{ duration: 0.6 }} /></div>
@@ -129,7 +129,7 @@ export default function PrepView() {
 
       {prep.status === 'failed' && (
         <div className="card prep-progress">
-          <PixelMascot shape="fish" />
+          <Shape kind="buddy" />
           <div style={{ flex: 1 }}>
             <p className="label">Couldn’t build this prep</p>
             <p className="error-text" style={{ textAlign: 'left' }}>{prep.error}</p>

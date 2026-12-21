@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Loading, Page, TopBar, popIn, stagger } from '../components/Layout'
-import Roamer from '../components/Roamer'
 import { useApp } from '../context/AppContext'
 import { roastResume } from '../api'
 
@@ -101,13 +100,12 @@ export default function Roast() {
           </div>
 
           <motion.div className="row" variants={popIn}>
-            <button className="btn dark" onClick={() => navigate('/improve')}>Fix these for me</button>
+            <button className="btn dark arrow" onClick={() => navigate('/improve')}>Fix these for me</button>
             <button className="btn" onClick={() => { setResume(null); navigate('/') }}>Upload another</button>
           </motion.div>
         </motion.div>
       )}
 
-      <Roamer shape="fish" />
     </Page>
   )
 }
